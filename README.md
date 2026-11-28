@@ -184,7 +184,7 @@ names them in the order they first speak. Output: `<name>.speakers.parakeet.txt`
 **File…** (or tray **Transcribe a file…**), tick *Split by speaker*. It runs offline with the
 same recognizer the app has loaded, so no second copy of the model in memory.
 
-It needs two small models (~32 MB) in `~/.local/share/dictate/models/diarization/`
+It needs two small models (~40 MB) in `~/.local/share/dictate/models/diarization/`
 (Windows: `%LOCALAPPDATA%\Dictate\models\diarization\`):
 
 ```bash
@@ -193,14 +193,18 @@ R=https://github.com/k2-fsa/sherpa-onnx/releases/download
 curl -LO $R/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
 tar -xjf sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
 mv sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx segmentation.int8.onnx
-curl -L -o embedding.onnx $R/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
+curl -L -o embedding.onnx $R/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx
 ```
 
-**How well it works — measured, not promised.** On a 90-minute interview recorded with one
-microphone (two speakers, one of them farther away), the split took 21 minutes and was not
-usable: turns of both people ended up under both labels. On a short single-speaker note it
-correctly found one speaker. Check the names in the result before you rely on them; better
-speaker models are being tried.
+**How well it works — measured, not promised.** Test: the first 11 minutes of a real interview,
+two people, one microphone, judged turn by turn from the content.
+- 3D-Speaker ERes2Net (the model above): about 15 of 18 turns went to the right person; a long
+  stretch where both talk in quick succession ended up under one name.
+- WeSpeaker ResNet34-LM (tried first): put everything under one speaker — not usable here.
+- The whole 90 minutes take roughly 30 minutes to split on a laptop CPU, plus the transcription.
+
+Check the names in the result before you quote anyone; quick back-and-forth and talking over
+each other are where it errs.
 
 ## The window
 

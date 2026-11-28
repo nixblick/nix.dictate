@@ -40,7 +40,7 @@ has to meet the GPLv3 for that bundle, or use a commercial PyQt licence.
 | Model | License | Attribution |
 |---|---|---|
 | [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0), ONNX export by [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) | MIT | © 2022 CNRS |
-| [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34-LM, VoxCeleb | CC-BY-4.0 (model, after its dataset VoxCeleb); WeSpeaker code Apache-2.0 | WeNet community; VoxCeleb by the University of Oxford VGG |
+| [3D-Speaker](https://github.com/modelscope/3D-Speaker) ERes2Net base (`speech_eres2net_base_sv_zh-cn_3dspeaker_16k`), ONNX export by k2-fsa/sherpa-onnx | Apache-2.0 | ModelScope / Alibaba 3D-Speaker team |
 
 ## Optional text polishing (downloaded on demand from Settings, not in this repo)
 

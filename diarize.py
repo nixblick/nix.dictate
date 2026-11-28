@@ -1,10 +1,12 @@
 """Who spoke when: offline speaker diarization with sherpa-onnx (pyannote segmentation +
-WeSpeaker embeddings), for interviews and meetings transcribed from a file.
+3D-Speaker ERes2Net embeddings), for interviews and meetings transcribed from a file.
 
 No GUI or audio-device imports, so it runs headless. Models live in
 <data dir>/models/diarization/ (not in the repo):
   segmentation.int8.onnx  pyannote segmentation 3.0 (MIT)
-  embedding.onnx          WeSpeaker ResNet34-LM, VoxCeleb (CC BY 4.0)
+  embedding.onnx          3D-Speaker ERes2Net base (Apache-2.0)
+On a real one-microphone interview, 3D-Speaker kept the two voices apart where
+WeSpeaker ResNet34-LM (VoxCeleb) put everything under one speaker (28.11.2026).
 """
 from pathlib import Path
 
@@ -16,7 +18,7 @@ EMBEDDING = MODEL_DIR / "embedding.onnx"
 _RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 DOWNLOADS = {
     "segmentation": f"{_RELEASES}/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
-    "embedding": f"{_RELEASES}/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
+    "embedding": f"{_RELEASES}/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
 }
 
 
@@ -24,15 +26,16 @@ def models_installed():
     return SEGMENTATION.is_file() and EMBEDDING.is_file()
 
 
-def segments(audio, sample_rate, speakers=0, threads=4, progress=None):
-    """[(start_s, end_s, speaker)] sorted by start. speakers=0 lets clustering decide."""
+def segments(audio, sample_rate, speakers=0, threads=4, progress=None, embedding=None):
+    """[(start_s, end_s, speaker)] sorted by start. speakers=0 lets clustering decide.
+    embedding: path of another speaker-embedding model (default EMBEDDING)."""
     import sherpa_onnx
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(SEGMENTATION)),
             num_threads=threads,
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMBEDDING), num_threads=threads),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(embedding or EMBEDDING), num_threads=threads),
         clustering=sherpa_onnx.FastClusteringConfig(
             num_clusters=speakers if speakers > 0 else -1, threshold=0.5),
         min_duration_on=0.3,

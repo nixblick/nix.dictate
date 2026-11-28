@@ -3,6 +3,15 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.6.0] — 2026-11-28
+
+### Changed
+- Speaker split uses 3D-Speaker ERes2Net (Apache-2.0) instead of WeSpeaker ResNet34-LM. Measured
+  on the first 11 minutes of a real two-person, one-microphone interview: about 15 of 18 turns
+  went to the right person, where WeSpeaker put everything under one speaker. Download command
+  in the README changed accordingly (~40 MB in all).
+- `diarize.segments(..., embedding=PATH)` takes another embedding model for comparisons.
+
 ## [0.5.0] — 2026-11-28
 
 ### Added
