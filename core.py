@@ -135,7 +135,7 @@ DEFAULT_CONFIG = {
 }
 
 WORDLIST_PATH = CONFIG_DIR / "words.tsv"
-_wordlist_cache = {"mtime": None, "rules": []}
+_wordlist_cache = {"mtime": None, "rules": None}
 
 
 def _load_wordlist():
@@ -160,12 +160,16 @@ def _load_wordlist():
             parts = [p for p in re.split(r"[\s\-]+", variant.strip()) if p]
             if not parts or not right:
                 continue
-            pat = r"[\s\-]*".join(re.escape(p) for p in parts)
-            rules.append((re.compile(rf"(?<!\w){pat}(?!\w)", re.IGNORECASE), right))
-    # longest variants first, so "Brett eins App" wins over "Brett eins"
-    rules.sort(key=lambda r: -len(r[0].pattern))
-    _wordlist_cache.update(mtime=mtime, rules=rules)
-    return rules
+            rules.append((r"[\s\-]*".join(re.escape(p) for p in parts), right))
+    # One combined pattern, longest variant first ("Brett eins App" before "Brett eins"),
+    # so every spot is replaced at most once and a replacement is never matched again.
+    rules.sort(key=lambda r: -len(r[0]))
+    combined = None
+    if rules:
+        alts = "|".join(f"(?P<w{i}>{p})" for i, (p, _) in enumerate(rules))
+        combined = (re.compile(rf"(?<!\w)(?:{alts})(?!\w)", re.IGNORECASE), [r for _, r in rules])
+    _wordlist_cache.update(mtime=mtime, rules=combined)
+    return combined
 
 
 def apply_wordlist(text):
@@ -173,13 +177,24 @@ def apply_wordlist(text):
     if not text:
         return text
     try:
-        rules = _load_wordlist()
+        compiled = _load_wordlist()
     except Exception:
         log.exception("could not read word list %s", WORDLIST_PATH)
         return text
-    for rx, right in rules:
-        text = rx.sub(lambda m: right, text)
-    return text
+    if not compiled:
+        return text
+    rx, rights = compiled
+
+    def repl(m):
+        right = rights[int(m.lastgroup[1:])]
+        word = m.group(0)
+        # already right, e.g. "gitignore" inside ".gitignore": leave it
+        lead = len(right) - len(word)
+        if lead >= 0 and m.string[m.start() - lead:m.end()].lower() == right.lower():
+            return word if word == right[lead:] else right[lead:]
+        return right
+
+    return rx.sub(repl, text)
 
 
 RECORDINGS_DIR = Path.home() / ".local" / "share" / "dictate" / "recordings"
