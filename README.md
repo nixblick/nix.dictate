@@ -108,8 +108,10 @@ Attribution (CC-BY-4.0): [primeline](https://huggingface.co/flozen1981/parakeet-
 
 ## Word list (names the model mishears)
 
-`~/.config/dictate/words.tsv` fixes names after transcription, for every take and for
-`transcribe_file.py`. Start from the example and grow it with what the model gets wrong for you:
+`words.tsv` in the config folder (`~/.config/dictate/` on Linux/macOS, `%APPDATA%\Dictate\` on
+Windows) fixes names after transcription, for every take and for `transcribe_file.py`. Tray menu
+**Edit word list** opens it (and creates it from [`words.example.tsv`](words.example.tsv) on first
+use); or copy the example by hand:
 
 ```bash
 cp words.example.tsv ~/.config/dictate/words.tsv
@@ -119,31 +121,60 @@ Your list stays outside the repo (and `words.tsv` is in `.gitignore`, in case yo
 here). One rule per line, `right<TAB>heard 1|heard 2|…`, `#` starts a comment:
 
 ```
-bretteins	Pred 1|Pread 1|Bred 1
-ChessAnimator	Chess Animator
+.gitignore	git ignore|GitIg
+Claude Code	Cloud Code
 ```
 
-Variants match case-insensitively as whole words, with any spaces or hyphens between their
-parts ("Pred 1" also hits "PRED-1"); longer variants win. The file is re-read when it changes,
-no restart needed.
+- Variants match case-insensitively as whole words, with any spaces or hyphens between their parts
+  ("Pred 1" also hits "PRED-1").
+- Each spot is replaced at most once, the variant with the most letters wins, and a spot that
+  already reads right is left alone (".gitignore" stays ".gitignore").
+- The file is re-read when it changes, no restart needed. Save it as UTF-8 (a BOM is fine).
+- Grow it from your own takes: the saved transcripts show what the model heard. Avoid variants
+  that are real words in your texts.
+- Above ~1,000 variants every take gets slower; the log warns.
 
 ## Keeping recordings and transcribing files
 
-Set `"save_recordings": true` in `~/.config/dictate/config.json` to keep every take as
-`<recordings_dir>/<YYYY-MM-DD>/<HHMMSS>.flac` (or `wav` / `mp3` via `recordings_format`) with its
-transcript next to it as `<HHMMSS>.parakeet.txt`. The audio is written before transcription, so
-it survives a failed one, and it can be fed to a second engine (e.g. Whisper) for comparison.
-Nothing is deleted automatically.
+Set `"save_recordings": true` in the config to keep every take as
+`<recordings_dir>/<YYYY-MM-DD>/<HHMMSS>.mp3` (`recordings_format`: `mp3`, `flac` or `wav`) with
+its transcript next to it as `<HHMMSS>.parakeet.txt`. Default folder: `recordings` in the data
+folder (`~/.local/share/dictate/`, Windows `%LOCALAPPDATA%\Dictate\`); tray menu
+**Open recordings** opens it.
+
+- The audio is written before transcription, so it survives a failed one, and it can be fed to a
+  second engine (e.g. Whisper) for comparison.
+- Folders are created private (700) and files 600 — dictations are personal, wherever the folder is.
+- Takes in the same second get their own names (`-1`, `-2`); nothing is overwritten.
+- Nothing is deleted automatically.
 
 For longer audio (interviews, meetings) use the file transcriber instead of a single take:
 
 ```bash
 .venv/bin/python3 transcribe_file.py interview.m4a            # -> interview.parakeet.txt
 .venv/bin/python3 transcribe_file.py a.mp3 b.wav --chunk 20   # one "[hh:mm:ss] text" line per piece
+.venv/bin/python3 transcribe_file.py take.mp3 --force         # overwrite an existing transcript
 ```
 
 It reads anything ffmpeg reads, cuts at pauses (default at most 30 s per line) and runs offline
-with the local Parakeet model (~1.2 GB RAM; 4.5 min of audio took 27 s on 4 threads).
+with the local Parakeet model (~1.2 GB RAM; 4.5 min of audio took 27 s on 4 threads). It works
+headless (over SSH), writes to `<name>.part` and renames at the end, and never overwrites an
+existing transcript without `--force`.
+
+## Typing on German keyboards (Wayland)
+
+`ydotool` sends US key codes. With a German or Austrian QWERTZ layout nix.dictate maps every
+character to its key, including AltGr characters (`@ € | < > { } [ ] \ ~ ² ³ µ`). Characters
+with no key on the layout (other scripts) are left out with a notification; the log records only
+their number, never the text. Detection reads GNOME's active input source; elsewhere set
+`"ydotool_layout": "de"` (or `"us"` to switch the mapping off). `"append_space": true` (default)
+types a space after each take so consecutive takes don't stick together.
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests
+```
 
 ## Written text (optional polishing)
 
@@ -281,3 +312,8 @@ MIT — see [LICENSE](LICENSE). The original code is © winidi, the nix.dictate 
 
 Third-party parts keep their own licenses — see [THIRD_PARTY.md](THIRD_PARTY.md) (PyQt6 is GPLv3,
 the Parakeet model CC-BY-4.0).
+
+<sub>Views of this page are counted by a cookie-free pixel of nixblick Analytics (no IP, no cookies; GitHub loads it through its own image proxy). The app itself sends no usage data; audio leaves
+the machine only if you pick a cloud provider.</sub>
+
+<img src="https://static.nixblick.de/analytics/collect.php?s=github.com&p=%2Fnix.dictate" width="1" height="1" alt="">

@@ -15,8 +15,8 @@ for _stream in ("stdout", "stderr"):
         setattr(sys, _stream, open(os.devnull, "w", encoding="utf-8"))
 
 import numpy as np
-from PyQt6.QtCore import QBuffer, QIODevice, Qt, QObject, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QCursor, QIcon, QLinearGradient, QPainter, QPixmap
+from PyQt6.QtCore import QBuffer, QIODevice, Qt, QObject, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QCursor, QDesktopServices, QIcon, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
@@ -30,6 +30,8 @@ import i18n
 import pie
 import polish
 from i18n import tr
+
+APP_NAME = "nix.dictate"
 
 # Arrow keys choose a pie-menu mode while the hotkey is held.
 ARROW_KEYS = {keyboard.Key.up: "up", keyboard.Key.down: "down",
@@ -477,7 +479,7 @@ class SettingsDialog(QDialog):
         ok, msg = polish.test_external(self.pl_ext_url.text(), self.pl_ext_key.text(), self.pl_ext_model.text())
         self.pl_ext_test_btn.setEnabled(True)
         self.pl_ext_test_btn.setText(tr("Test connection"))
-        (QMessageBox.information if ok else QMessageBox.warning)(self, "Dictate", msg)
+        (QMessageBox.information if ok else QMessageBox.warning)(self, APP_NAME, msg)
 
     def _refresh_polish_status(self):
         ext = self.pl_backend_box.currentData() == "external"
@@ -688,7 +690,7 @@ class SettingsDialog(QDialog):
     def on_test(self):
         key = self.api_key_edit.text().strip()
         if not key:
-            QMessageBox.warning(self, "Dictate", tr("Enter an API key first."))
+            QMessageBox.warning(self, APP_NAME, tr("Enter an API key first."))
             return
         self.test_btn.setEnabled(False)
         self.test_btn.setText(tr("Testing..."))
@@ -698,9 +700,9 @@ class SettingsDialog(QDialog):
         self.test_btn.setEnabled(True)
         self.test_btn.setText(tr("Test API key"))
         if ok:
-            QMessageBox.information(self, "Dictate", tr("API key works."))
+            QMessageBox.information(self, APP_NAME, tr("API key works."))
         else:
-            QMessageBox.warning(self, "Dictate", tr("API key rejected."))
+            QMessageBox.warning(self, APP_NAME, tr("API key rejected."))
 
     def values(self):
         # Sync current field back into the per-provider cache first, but only
@@ -830,7 +832,7 @@ STATUS_STYLES = {
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Dictate")
+        self.setWindowTitle(APP_NAME)
         self.resize(500, 380)
         self.setWindowIcon(make_app_icon())
 
@@ -868,7 +870,7 @@ class MainWindow(QMainWindow):
         v.setSpacing(12)
 
         header = QHBoxLayout()
-        title = QLabel("Dictate")
+        title = QLabel(APP_NAME)
         title.setStyleSheet("font-size: 20px; font-weight: 600;")
         header.addWidget(title)
         header.addStretch()
@@ -900,7 +902,7 @@ class MainWindow(QMainWindow):
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(make_tray_icon(), self)
-            self.tray.setToolTip("Dictate")
+            self.tray.setToolTip(APP_NAME)
             menu = QMenu()
             self.a_show = a_show = QAction(tr("Show window"), self)
             a_show.triggered.connect(self.show_window)
@@ -910,8 +912,15 @@ class MainWindow(QMainWindow):
             self.a_polish.toggled.connect(self.on_toggle_polish)
             self.a_quit = a_quit = QAction(tr("Quit"), self)
             a_quit.triggered.connect(QApplication.quit)
+            a_words = QAction(tr("Edit word list"), self)
+            a_words.triggered.connect(self.open_wordlist)
+            a_recs = QAction(tr("Open recordings"), self)
+            a_recs.triggered.connect(self.open_recordings)
             menu.addAction(a_show)
             menu.addAction(self.a_polish)
+            menu.addSeparator()
+            menu.addAction(a_words)
+            menu.addAction(a_recs)
             menu.addSeparator()
             menu.addAction(a_quit)
             self.tray.setContextMenu(menu)
@@ -999,7 +1008,7 @@ class MainWindow(QMainWindow):
     def retranslate(self):
         """The UI language changed in Settings: redo the main window's texts.
         Dialogs are built fresh each time, so they pick the language up."""
-        self.setWindowTitle("Dictate")
+        self.setWindowTitle(APP_NAME)
         self.settings_btn.setText(tr("Settings"))
         self.last_label.setText(tr("Last transcription:"))
         if self.tray:
@@ -1008,6 +1017,21 @@ class MainWindow(QMainWindow):
             self.a_quit.setText(tr("Quit"))
         self.set_status("ready", tr("Ready"))
         self.update_info()
+
+    def open_wordlist(self):
+        """Open words.tsv in the default editor; create it from the example on first use."""
+        path = core.ensure_wordlist()
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_recordings(self):
+        """Open the folder with the kept takes (created if missing)."""
+        path = core.recordings_base(self.cfg)
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            core.log.exception("could not create recordings dir %s", path)
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def open_settings(self, tab=0):
         dlg = SettingsDialog(self.cfg, self)
@@ -1265,7 +1289,9 @@ class MainWindow(QMainWindow):
         if text:
             # Only Windows chooses by program (paste or keystrokes).
             app = polish.active_window()[0] if core.IS_WINDOWS else ""
-            threading.Thread(target=core.type_text, args=(text, app), daemon=True).start()
+            # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
+            typed = text + " " if self.cfg.get("append_space", True) and not text[-1:].isspace() else text
+            threading.Thread(target=core.type_text, args=(typed, app), daemon=True).start()
             if raw and raw != text:
                 tag = f" [{mode_name}]" if mode_name else ""
                 self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
@@ -1278,7 +1304,7 @@ class MainWindow(QMainWindow):
             return
         icon = (QSystemTrayIcon.MessageIcon.Critical if urgency == "critical"
                 else QSystemTrayIcon.MessageIcon.Information)
-        self.tray.showMessage("Dictate", msg, icon, timeout_ms)
+        self.tray.showMessage(APP_NAME, msg, icon, timeout_ms)
 
     def on_error(self, msg):
         self.set_status("error", tr("Error: {msg}", msg=msg[:80]))
@@ -1294,7 +1320,7 @@ class MainWindow(QMainWindow):
             f"background: {bg}; color: {fg};"
         )
         if self.tray:
-            self.tray.setToolTip(f"Dictate — {msg}")
+            self.tray.setToolTip(f"{APP_NAME} — {msg}")
 
     def on_tray(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
@@ -1348,7 +1374,7 @@ def main():
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("winidi.Dictate")
     app = QApplication(sys.argv)
-    app.setApplicationName("Dictate")
+    app.setApplicationName(APP_NAME)
     app.setWindowIcon(make_app_icon())
     app.aboutToQuit.connect(polish.stop_server)
     i18n.set_language(core.load_config().get("ui_language", "auto"))
@@ -1356,7 +1382,7 @@ def main():
         if core.IS_LINUX:
             core.notify(tr("Dictate is already running"), urgency="low")
         else:
-            QMessageBox.information(None, "Dictate", tr("Dictate is already running."))
+            QMessageBox.information(None, APP_NAME, tr("Dictate is already running."))
         sys.exit(0)
     core.setup_logging()
     core.log.info("started")

@@ -3,6 +3,36 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.3.0] — 2026-11-28
+
+### Fixed (code review of the nix.dictate additions)
+- Word list: a spot that already reads right is left alone at its start too ("nix.dictate" no
+  longer becomes "nix.dictate.dictate"); the variant with the most letters wins (before: longest
+  escaped pattern); a BOM no longer gets typed; a non-UTF-8 file is reported once, not per take.
+- German layout via ydotool: `@ € | < > { } [ ] \ ~ ² ³ µ ^` are typed through AltGr / key codes
+  instead of being dropped; decomposed umlauts (NFD) and `°` work; `½`-style characters are no
+  longer cut to their first part. Characters with no key raise a notification, and the log keeps
+  only their number — dictated text never goes to the log.
+- Layout detection reads GNOME's active input source (`mru-sources`), accepts `at`, keeps
+  `nodeadkeys` apart and leaves Neo and other variants alone; `ydotool_layout` overrides it.
+- Saved takes: names are reserved exclusively, so takes in the same second never overwrite each
+  other; day folder and name come from one clock read; folders 700, audio and transcripts 600.
+- Recordings default to the data folder (`%LOCALAPPDATA%\Dictate\recordings` on Windows).
+- `transcribe_file.py` runs headless (SSH): paths and word list moved to `paths.py` / `textfix.py`
+  without GUI or audio imports. It writes `<name>.part` and renames at the end, and refuses to
+  overwrite an existing transcript without `--force`. `*.parakeet.txt` is in `.gitignore`.
+
+### Added
+- Tray menu: **Edit word list** (creates it from the example on first use) and **Open recordings**.
+- `append_space` (default on): a space after each take, so takes don't stick together.
+- Window, tray and dialogs are titled nix.dictate.
+- Tests: `.venv/bin/python -m unittest discover -s tests` (word list, QWERTZ plan, parallel
+  takes, headless import).
+- README pixel of nixblick Analytics (cookie-free, noted in the README); the app sends nothing.
+
+### Changed
+- `recordings_format` defaults to `mp3`.
+
 ## [0.2.0] — 2026-11-28
 
 ### Added (from upstream winidi/dictate, merged with its authorship)

@@ -1,0 +1,107 @@
+"""QWERTZ typing plan and saved takes (needs the app's venv; no display needed for these parts)."""
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+def screen(segments, dead=True):
+    """What a German QWERTZ layout shows for the planned ydotool calls."""
+    import core
+    back = {us: de for de, us in core._DE_FROM_US.items()}
+    keys = {tuple(core._key_events(v, dead and k in core._DE_DEAD)): k for k, v in core._DE_KEYS.items()}
+    out = []
+    for kind, payload in segments:
+        out.append("".join(back.get(c, c) for c in payload) if kind == "type" else keys[tuple(payload)])
+    return "".join(out)
+
+
+class Qwertz(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import core  # noqa: F401  (pynput needs a display on Linux)
+        except Exception as e:  # pragma: no cover
+            raise unittest.SkipTest(f"core not importable here: {e}")
+
+    def plan(self, s):
+        import core
+        return core.to_ydotool_de(s)
+
+    def test_umlauts_and_punctuation(self):
+        for s in ["Müller fährt über die Straße, oder? ÄÖÜ yz YZ", "3+4*5=23 (ok) #1 a/b: x; c_d & e-f §2 °C"]:
+            seg, dropped = self.plan(s)
+            self.assertEqual((screen(seg), dropped), (s, 0))
+
+    def test_altgr_characters_are_typed_not_dropped(self):
+        s = "max@example.de a<b> | 5 € [x] {y} \\ ~ 2² µ ^"
+        seg, dropped = self.plan(s)
+        self.assertEqual((screen(seg), dropped), (s, 0))
+
+    def test_dead_keys_get_a_space_only_on_standard_layout(self):
+        import core
+        seg, _ = core.to_ydotool_de("^~", dead_keys=True)
+        self.assertTrue(all(p[-2:] == ["57:1", "57:0"] for _, p in seg))
+        seg, _ = core.to_ydotool_de("^~", dead_keys=False)
+        self.assertEqual(screen(seg, dead=False), "^~")
+        self.assertFalse(any("57:1" in p for _, p in seg))
+
+    def test_decomposed_umlauts(self):
+        import unicodedata
+        s = unicodedata.normalize("NFD", "Grüße Äpfel")
+        seg, dropped = self.plan(s)
+        self.assertEqual((screen(seg), dropped), ("Grüße Äpfel", 0))
+
+    def test_foreign_script_counted_not_logged(self):
+        import core
+        from unittest import mock
+        done = core.subprocess.CompletedProcess([], 0)
+        with mock.patch.object(core, "notify") as note, \
+                mock.patch.object(core.subprocess, "run", return_value=done) as run, \
+                self.assertLogs("dictate", "WARNING") as cm:
+            rc = core._ydotool_type_de("ok Привет")
+        self.assertEqual(rc, 0)
+        self.assertEqual(run.call_count, 1)  # nothing typed for the dropped part
+        note.assert_called_once()
+        self.assertIn("6 characters", "".join(cm.output))
+        self.assertNotIn("Привет", "".join(cm.output))
+
+
+class SavedTakes(unittest.TestCase):
+    def test_parallel_takes_keep_all_files_private(self):
+        import core
+        with tempfile.TemporaryDirectory() as d:
+            cfg = {"save_recordings": True, "recordings_dir": d, "recordings_format": "wav"}
+            audio = (np.sin(np.arange(1600) / 5) * 8000).astype(np.int16)
+            paths = []
+            ts = [threading.Thread(target=lambda: paths.append(core.save_recording(audio, cfg))) for _ in range(40)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            self.assertEqual(len(set(paths)), 40)
+            self.assertTrue(all(p and p.exists() for p in paths))
+            self.assertEqual(stat.S_IMODE(paths[0].stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(paths[0].parent.stat().st_mode), 0o700)
+
+
+class Headless(unittest.TestCase):
+    def test_transcribe_file_imports_without_display(self):
+        env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        r = subprocess.run([sys.executable, "-c", "import transcribe_file"], cwd=ROOT, env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-500:])
+
+
+if __name__ == "__main__":
+    unittest.main()

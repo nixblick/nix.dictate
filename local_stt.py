@@ -10,14 +10,14 @@ from typing import Callable, Optional
 
 import numpy as np
 
-import core
+import paths
 from i18n import tr
 
 # huggingface_hub warns on Windows that its cache cannot use symlinks; we
 # download straight into MODEL_DIR, so the cache layout does not matter.
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-MODEL_DIR = core.DATA_DIR / "models" / "parakeet-primeline-onnx"
+MODEL_DIR = paths.DATA_DIR / "models" / "parakeet-primeline-onnx"
 MODEL_REPO = "flozen1981/parakeet-primeline-onnx"
 # Pin the revision so users always get the exact bits we tested against.
 MODEL_REVISION = "d548e25b9bfe559aa274f361892dc4ed5d64743a"

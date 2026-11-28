@@ -9,6 +9,7 @@ per piece, "[hh:mm:ss] text", pieces cut at pauses. The ".parakeet" suffix
 leaves room for a second transcript of the same file (e.g. ".whisper.txt").
 """
 import argparse
+import os
 import subprocess
 import sys
 import time
@@ -16,8 +17,8 @@ from pathlib import Path
 
 import numpy as np
 
-import core
 import local_stt
+import textfix
 
 
 def load_audio(path: Path) -> np.ndarray:
@@ -42,7 +43,7 @@ def transcribe_pieces(rec: local_stt.LocalRecognizer, audio: np.ndarray, chunk_s
         text = rec._decode(piece)
         if not text and len(piece) > local_stt.RETRY_CHUNK_S * local_stt.TARGET_SR:
             text = " ".join(t for t in map(rec._decode, local_stt._split(piece, local_stt.RETRY_CHUNK_S)) if t)
-        yield start / local_stt.TARGET_SR, core.apply_wordlist(text)
+        yield start / local_stt.TARGET_SR, textfix.apply_wordlist(text)
         start += len(piece)
 
 
@@ -53,6 +54,7 @@ def main() -> int:
     ap.add_argument("--chunk", type=float, default=30.0,
                     help="max seconds per piece/timestamp (default 30, at most %d)" % local_stt.MAX_CHUNK_S)
     ap.add_argument("--threads", type=int, default=local_stt.DEFAULT_THREADS)
+    ap.add_argument("-f", "--force", action="store_true", help="overwrite an existing transcript")
     a = ap.parse_args()
     if a.out and len(a.files) > 1:
         ap.error("-o works only with a single input file")
@@ -74,6 +76,10 @@ def main() -> int:
             rc = 1
             continue
         out = a.out or f.with_name(f.stem + ".parakeet.txt")
+        if out.exists() and not a.force:
+            print(f"skip, {out} exists (use --force to overwrite)", file=sys.stderr)
+            rc = 1
+            continue
         t0 = time.monotonic()
         try:
             audio = load_audio(f)
@@ -83,12 +89,17 @@ def main() -> int:
             continue
         total = len(audio) / local_stt.TARGET_SR
         print(f"{f.name}: {stamp(total)} audio", file=sys.stderr, flush=True)
-        with open(out, "w", encoding="utf-8") as fh:
+        # Write to .part and rename at the end: an interrupted run never leaves a
+        # truncated transcript under the real name.
+        part = out.with_name(out.name + ".part")
+        with open(part, "w", encoding="utf-8") as fh:
             for start, text in transcribe_pieces(rec, audio, chunk_s):
                 if text:
                     fh.write(f"[{stamp(start)}] {text}\n")
                     fh.flush()
                 print(f"\r  {stamp(start)} / {stamp(total)}", end="", file=sys.stderr, flush=True)
+        os.chmod(part, 0o600)
+        os.replace(part, out)
         print(f"\r  done in {time.monotonic() - t0:.0f} s -> {out}", file=sys.stderr)
     return rc
 

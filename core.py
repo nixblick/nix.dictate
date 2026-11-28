@@ -17,9 +17,8 @@ from pynput import keyboard
 
 from i18n import tr
 
-IS_WINDOWS = os.name == "nt"
-IS_MACOS = sys.platform == "darwin"
-IS_LINUX = sys.platform.startswith("linux")
+from paths import (IS_WINDOWS, IS_MACOS, IS_LINUX, CONFIG_DIR, STATE_DIR, DATA_DIR,  # noqa: F401
+                   CONFIG_PATH, LOG_PATH, RECORDINGS_DIR)
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
@@ -81,20 +80,6 @@ DEFAULT_MODEL    = PROVIDERS[DEFAULT_PROVIDER]["default_model"]
 GROQ_URL         = PROVIDERS["groq"]["url"]
 GROQ_MODELS_URL  = PROVIDERS["groq"]["models_url"]
 
-if IS_WINDOWS:
-    # Settings roam with the profile; logs, failed clips and the model stay
-    # on this machine.
-    _roaming = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-    _local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
-    CONFIG_DIR = _roaming / "Dictate"
-    STATE_DIR = _local / "Dictate"
-    DATA_DIR = _local / "Dictate"
-else:
-    CONFIG_DIR = Path.home() / ".config" / "dictate"
-    STATE_DIR = Path.home() / ".local" / "state" / "dictate"
-    DATA_DIR = Path.home() / ".local" / "share" / "dictate"
-CONFIG_PATH = CONFIG_DIR / "config.json"
-LOG_PATH = STATE_DIR / "dictate.log"
 
 log = logging.getLogger("dictate")
 
@@ -156,7 +141,9 @@ DEFAULT_CONFIG = {
     "yorik_token":           "",   # personal API token from Yorik Settings → API tokens
     "save_recordings":       False,  # keep every take as audio + transcript for replay / a second pass
     "recordings_dir":        "",     # empty = ~/.local/share/dictate/recordings
-    "recordings_format":     "flac", # flac (lossless, ~half of wav), wav or mp3
+    "recordings_format":     "mp3",  # mp3 (plays everywhere), flac (lossless) or wav
+    "append_space":          True,   # type a space after each take, so consecutive takes don't stick together
+    "ydotool_layout":        "auto", # Wayland typing: auto (GNOME detection), de, de-nodeadkeys or us (no mapping)
     # Optional polishing of the transcript through a local Gemma 4 model
     # (see polish.py). Off by default; nothing is downloaded until the user
     # asks for it in Settings.
@@ -177,76 +164,33 @@ DEFAULT_CONFIG = {
     "polish_modes":          None,     # pie-menu modes; None -> pie.DEFAULT_MODES, [] -> no pie
 }
 
-WORDLIST_PATH = CONFIG_DIR / "words.tsv"
-_wordlist_cache = {"mtime": None, "rules": None}
+from textfix import WORDLIST_PATH, apply_wordlist, ensure_wordlist  # noqa: E402,F401
 
 
-def _load_wordlist():
-    """Rules from words.tsv: 'right<TAB>heard 1|heard 2|…' per line, '#' comments.
-    Each heard variant matches case-insensitively as whole words, with any mix of
-    spaces and hyphens between its parts ("Pred 1" also hits "Pred-1", "PRED1")."""
-    import re
-    try:
-        mtime = WORDLIST_PATH.stat().st_mtime
-    except OSError:
-        return []
-    if mtime == _wordlist_cache["mtime"]:
-        return _wordlist_cache["rules"]
-    rules = []
-    for raw in WORDLIST_PATH.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "\t" not in line:
-            continue
-        right, heard = line.split("\t", 1)
-        right = right.strip()
-        for variant in heard.split("|"):
-            parts = [p for p in re.split(r"[\s\-]+", variant.strip()) if p]
-            if not parts or not right:
-                continue
-            rules.append((r"[\s\-]*".join(re.escape(p) for p in parts), right))
-    # One combined pattern, longest variant first ("Brett eins App" before "Brett eins"),
-    # so every spot is replaced at most once and a replacement is never matched again.
-    rules.sort(key=lambda r: -len(r[0]))
-    combined = None
-    if rules:
-        alts = "|".join(f"(?P<w{i}>{p})" for i, (p, _) in enumerate(rules))
-        combined = (re.compile(rf"(?<!\w)(?:{alts})(?!\w)", re.IGNORECASE), [r for _, r in rules])
-    _wordlist_cache.update(mtime=mtime, rules=combined)
-    return combined
-
-
-def apply_wordlist(text):
-    """Replace misheard names (products, repos, people) with their right spelling."""
-    if not text:
-        return text
-    try:
-        compiled = _load_wordlist()
-    except Exception:
-        log.exception("could not read word list %s", WORDLIST_PATH)
-        return text
-    if not compiled:
-        return text
-    rx, rights = compiled
-
-    def repl(m):
-        right = rights[int(m.lastgroup[1:])]
-        word = m.group(0)
-        # already right, e.g. "gitignore" inside ".gitignore": leave it
-        lead = len(right) - len(word)
-        if lead >= 0 and m.string[m.start() - lead:m.end()].lower() == right.lower():
-            return word if word == right[lead:] else right[lead:]
-        return right
-
-    return rx.sub(repl, text)
-
-
-RECORDINGS_DIR = Path.home() / ".local" / "share" / "dictate" / "recordings"
 _REC_FORMATS = {"flac": ("FLAC", "PCM_16"), "wav": ("WAV", "PCM_16"), "mp3": ("MP3", "MPEG_LAYER_III")}
+
+
+def recordings_base(cfg):
+    """Folder that holds the kept takes (one subfolder per day)."""
+    return Path(cfg.get("recordings_dir") or RECORDINGS_DIR).expanduser()
+
+
+def _reserve(day, stem, ext):
+    """Create <day>/<stem>.<ext> exclusively (mode 600) so parallel takes never share a name."""
+    n = 0
+    while True:
+        path = day / (f"{stem}.{ext}" if n == 0 else f"{stem}-{n}.{ext}")
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return path
+        except FileExistsError:
+            n += 1
 
 
 def save_recording(audio, cfg):
     """Write a take to <dir>/<YYYY-MM-DD>/<HHMMSS>.<fmt> before it is transcribed,
-    so the audio survives a failed or wrong transcription. Returns the path or None."""
+    so the audio survives a failed or wrong transcription. Returns the path or None.
+    Folder 700, files 600: dictations are private, wherever recordings_dir points."""
     if not cfg.get("save_recordings"):
         return None
     try:
@@ -255,17 +199,13 @@ def save_recording(audio, cfg):
         fmt = (cfg.get("recordings_format") or "flac").lower()
         if fmt not in _REC_FORMATS:
             fmt = "flac"
-        base = Path(cfg.get("recordings_dir") or RECORDINGS_DIR).expanduser()
-        day = base / time.strftime("%Y-%m-%d")
-        day.mkdir(parents=True, exist_ok=True)
-        stem = time.strftime("%H%M%S")
-        path = day / f"{stem}.{fmt}"
-        n = 1
-        while path.exists():
-            path = day / f"{stem}-{n}.{fmt}"
-            n += 1
+        now = time.localtime()  # one clock read: day folder and name always agree
+        day = recordings_base(cfg) / time.strftime("%Y-%m-%d", now)
+        day.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = _reserve(day, time.strftime("%H%M%S", now), fmt)
         major, sub = _REC_FORMATS[fmt]
         sf.write(str(path), np.asarray(audio).reshape(-1), SAMPLE_RATE, format=major, subtype=sub)
+        os.chmod(path, 0o600)
         return path
     except Exception:
         log.exception("could not save recording")
@@ -279,7 +219,9 @@ def save_transcript(audio_path, text, cfg):
     try:
         provider = cfg.get("provider", DEFAULT_PROVIDER)
         name = "parakeet" if provider == "parakeet_local" else provider
-        audio_path.with_name(f"{audio_path.stem}.{name}.txt").write_text((text or "") + "\n", encoding="utf-8")
+        out = audio_path.with_name(f"{audio_path.stem}.{name}.txt")
+        out.write_text((text or "") + "\n", encoding="utf-8")
+        os.chmod(out, 0o600)
     except Exception:
         log.exception("could not save transcript")
 
@@ -365,48 +307,112 @@ _DE_FROM_US = {
     "ß": "-", "?": "_", "+": "]", "*": "}", "#": "\\", "'": "|",
     ";": "<", ":": ">", "-": "/", "_": "?",
     '"': "@", "§": "#", "&": "^", "/": "&", "(": "*", ")": "(", "=": ")",
+    "°": "~",
 }
-# Unchanged on both layouts; anything else unmapped is unreachable via ydotool.
+# Unchanged on both layouts.
 _DE_SAME = set("abcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX0123456789 \n\t.,!$%")
+# Reachable only with AltGr (right Alt, key 100) or the extra ISO key (86): sent as raw key codes.
+_ALTGR, _SHIFT, _ISO = 100, 42, 86
+_DE_KEYS = {
+    "@": (_ALTGR, 16), "€": (_ALTGR, 18), "|": (_ALTGR, _ISO), "{": (_ALTGR, 8), "[": (_ALTGR, 9),
+    "]": (_ALTGR, 10), "}": (_ALTGR, 11), "\\": (_ALTGR, 12), "~": (_ALTGR, 27), "²": (_ALTGR, 3),
+    "³": (_ALTGR, 4), "µ": (_ALTGR, 50), "<": (_ISO,), ">": (_SHIFT, _ISO),
+    "^": (41,),
+}
+# On the standard German layout these are dead keys: a following space makes them plain.
+# The nodeadkeys variant types them directly.
+_DE_DEAD = {"^", "~"}
 _TYPO = {"’": "'", "‘": "'", "‚": "'", "„": '"', "“": '"',
          "”": '"', "«": '"', "»": '"', "–": "-", "—": "-",
          "…": "...", " ": " "}
 
 
-def _xkb_layout():
-    """First GNOME input source layout, e.g. 'de' or 'us', or None if unknown."""
+def _key_events(codes, dead=False):
+    """(100, 16) -> press all in order, release in reverse; dead=True adds a space tap."""
+    ev = [f"{c}:1" for c in codes] + [f"{c}:0" for c in reversed(codes)]
+    return ev + ["57:1", "57:0"] if dead else ev
+
+
+def _gsettings(key):
     try:
-        out = subprocess.run(
-            ["gsettings", "get", "org.gnome.desktop.input-sources", "sources"],
-            capture_output=True, text=True, timeout=2,
-        ).stdout
+        return subprocess.run(["gsettings", "get", "org.gnome.desktop.input-sources", key],
+                              capture_output=True, text=True, timeout=2).stdout
     except Exception:
-        return None
+        return ""
+
+
+def _xkb_layout():
+    """'de' when the active layout is German/Austrian QWERTZ (no variant or nodeadkeys),
+    else the layout name or None. Setting ydotool_layout (auto|de|us) overrides detection.
+    GNOME lists the active source first in mru-sources; without it, the first source."""
+    forced = (load_config().get("ydotool_layout") or "auto").lower()
+    if forced != "auto":
+        return forced
     import re
-    m = re.search(r"\('xkb',\s*'([a-z]+)", out)
-    return m.group(1) if m else None
+    for key in ("mru-sources", "sources"):
+        m = re.search(r"\('xkb',\s*'([a-z]+)(?:\+([\w-]+))?'", _gsettings(key))
+        if m:
+            layout, variant = m.group(1), m.group(2)
+            if layout in ("de", "at") and variant is None:
+                return "de"
+            if layout in ("de", "at") and variant == "nodeadkeys":
+                return "de-nodeadkeys"
+            return layout + (f"+{variant}" if variant else "")
+    return None
 
 
-def to_ydotool_de(text):
-    """Translate text so that ydotool's US scancodes produce it on a German layout.
-    Characters with no plain or Shift key on QWERTZ (@, <, |, €, …) are dropped."""
+def to_ydotool_de(text, dead_keys=True):
+    """Plan how ydotool types text on a German layout.
+    Returns (segments, dropped): segments are ("type", str) for `ydotool type` and
+    ("key", [events]) for `ydotool key`; dropped counts characters with no key at all
+    (other scripts such as Cyrillic). The text itself is never logged."""
     import unicodedata
-    out, dropped = [], []
-    for ch in text:
-        for c in _TYPO.get(ch, ch):
-            if c in _DE_FROM_US:
-                out.append(_DE_FROM_US[c])
-            elif c in _DE_SAME:
-                out.append(c)
+    segments, buf, dropped = [], [], 0
+
+    def flush():
+        if buf:
+            segments.append(("type", "".join(buf)))
+            buf.clear()
+
+    def add(c):
+        nonlocal dropped
+        if c in _DE_FROM_US:
+            buf.append(_DE_FROM_US[c])
+        elif c in _DE_SAME:
+            buf.append(c)
+        elif c in _DE_KEYS:
+            flush()
+            segments.append(("key", _key_events(_DE_KEYS[c], dead_keys and c in _DE_DEAD)))
+        else:
+            # é -> e, but keep the whole base (NFD minus combining marks, not NFKD's first char)
+            base = "".join(x for x in unicodedata.normalize("NFD", c) if not unicodedata.combining(x))
+            if base and base != c and all(x in _DE_FROM_US or x in _DE_SAME or x in _DE_KEYS for x in base):
+                for x in base:
+                    add(x)
             else:
-                base = unicodedata.normalize("NFKD", c)[:1]  # é -> e
-                if base and base != c and (base in _DE_SAME or base in _DE_FROM_US):
-                    out.append(_DE_FROM_US.get(base, base))
-                else:
-                    dropped.append(c)
+                dropped += 1
+
+    for ch in unicodedata.normalize("NFC", text):
+        for c in _TYPO.get(ch, ch):
+            add(c)
+    flush()
+    return segments, dropped
+
+
+def _ydotool_type_de(text, dead_keys=True):
+    """Type text on a German layout; returns ydotool's first non-zero exit code or 0."""
+    segments, dropped = to_ydotool_de(text, dead_keys)
     if dropped:
-        log.warning("not typeable on German layout via ydotool, dropped: %r", "".join(dropped))
-    return "".join(out)
+        log.warning("%d characters have no key on the German layout and were left out", dropped)
+        notify(tr("{n} characters could not be typed (no key on this layout)", n=dropped),
+               urgency="normal", timeout_ms=4000)
+    for kind, payload in segments:
+        cmd = ["ydotool", "type", "--key-delay", "0", "--", payload] if kind == "type" \
+            else ["ydotool", "key", "--key-delay", "0", *payload]
+        r = subprocess.run(cmd, check=False, stderr=subprocess.DEVNULL)
+        if r.returncode != 0:
+            return r.returncode
+    return 0
 
 
 # Keep real keystrokes in terminals: they handle them reliably, and a paste there
@@ -450,12 +456,15 @@ def type_text(text, app=""):
             if tool == "xdotool":
                 r = subprocess.run(["xdotool", "type", "--delay", "0", "--", text], check=False)
             else:
-                send = to_ydotool_de(text) if _xkb_layout() == "de" else text
-                r = subprocess.run(
-                    ["ydotool", "type", "--key-delay", "0", "--", send],
-                    check=False,
-                    stderr=subprocess.DEVNULL,
-                )
+                layout = _xkb_layout()
+                if layout in ("de", "de-nodeadkeys"):
+                    r = subprocess.CompletedProcess([], _ydotool_type_de(text, layout == "de"))
+                else:
+                    r = subprocess.run(
+                        ["ydotool", "type", "--key-delay", "0", "--", text],
+                        check=False,
+                        stderr=subprocess.DEVNULL,
+                    )
             if r.returncode != 0:
                 log.error("%s exited with %s — text not typed", tool, r.returncode)
                 notify(tr("Typing failed ({tool} exit {code})", tool=tool, code=r.returncode), urgency="critical", timeout_ms=5000)
