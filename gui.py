@@ -592,6 +592,9 @@ class MainWindow(QMainWindow):
             return
         secs = len(audio) / core.SAMPLE_RATE
         peak = int(np.abs(audio).max())
+        saved = core.save_recording(audio, self.cfg)
+        if saved:
+            core.log.info("saved recording %s", saved)
         t0 = time.monotonic()
         try:
             text = core.transcribe(audio, self.cfg)
@@ -601,6 +604,7 @@ class MainWindow(QMainWindow):
             return
         core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.1fs",
                       secs, peak, len(text or ""), time.monotonic() - t0)
+        core.save_transcript(saved, text, self.cfg)
         if not text:
             # Peak is out of 32768; a live mic with speech is in the thousands.
             why = "microphone was silent" if peak < 300 else "no speech recognised"

@@ -70,6 +70,24 @@ Latency on a modest desktop CPU (measured on a Ryzen 9 workstation, 4 sherpa-onn
 
 Attribution (CC-BY-4.0): [primeline](https://huggingface.co/flozen1981/parakeet-primeline-onnx) (fine-tune), [NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (base model), [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (runtime).
 
+## Keeping recordings and transcribing files
+
+Set `"save_recordings": true` in `~/.config/dictate/config.json` to keep every take as
+`<recordings_dir>/<YYYY-MM-DD>/<HHMMSS>.flac` (or `wav` / `mp3` via `recordings_format`) with its
+transcript next to it as `<HHMMSS>.parakeet.txt`. The audio is written before transcription, so
+it survives a failed one, and it can be fed to a second engine (e.g. Whisper) for comparison.
+Nothing is deleted automatically.
+
+For longer audio (interviews, meetings) use the file transcriber instead of a single take:
+
+```bash
+.venv/bin/python3 transcribe_file.py interview.m4a            # -> interview.parakeet.txt
+.venv/bin/python3 transcribe_file.py a.mp3 b.wav --chunk 20   # one "[hh:mm:ss] text" line per piece
+```
+
+It reads anything ffmpeg reads, cuts at pauses (default at most 30 s per line) and runs offline
+with the local Parakeet model (~1.2 GB RAM; 4.5 min of audio took 27 s on 4 threads).
+
 ## Wayland notes
 
 On Wayland (GNOME Mutter in particular) the compositor does not forward global key events to XWayland, so `pynput`'s X-based listener sees nothing. Dictate works around this by reading `/dev/input/event*` directly via `evdev`. The `install.sh` script sets this up. Typing likewise uses `ydotool` (via `/dev/uinput`) because `xdotool` cannot type into native Wayland windows.

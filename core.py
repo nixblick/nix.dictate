@@ -129,7 +129,53 @@ DEFAULT_CONFIG = {
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "yorik_url":             "http://127.0.0.1:8000",  # Yorik base URL (provider "yorik")
     "yorik_token":           "",   # personal API token from Yorik Settings → API tokens
+    "save_recordings":       False,  # keep every take as audio + transcript for replay / a second pass
+    "recordings_dir":        "",     # empty = ~/.local/share/dictate/recordings
+    "recordings_format":     "flac", # flac (lossless, ~half of wav), wav or mp3
 }
+
+RECORDINGS_DIR = Path.home() / ".local" / "share" / "dictate" / "recordings"
+_REC_FORMATS = {"flac": ("FLAC", "PCM_16"), "wav": ("WAV", "PCM_16"), "mp3": ("MP3", "MPEG_LAYER_III")}
+
+
+def save_recording(audio, cfg):
+    """Write a take to <dir>/<YYYY-MM-DD>/<HHMMSS>.<fmt> before it is transcribed,
+    so the audio survives a failed or wrong transcription. Returns the path or None."""
+    if not cfg.get("save_recordings"):
+        return None
+    try:
+        import time
+        import soundfile as sf
+        fmt = (cfg.get("recordings_format") or "flac").lower()
+        if fmt not in _REC_FORMATS:
+            fmt = "flac"
+        base = Path(cfg.get("recordings_dir") or RECORDINGS_DIR).expanduser()
+        day = base / time.strftime("%Y-%m-%d")
+        day.mkdir(parents=True, exist_ok=True)
+        stem = time.strftime("%H%M%S")
+        path = day / f"{stem}.{fmt}"
+        n = 1
+        while path.exists():
+            path = day / f"{stem}-{n}.{fmt}"
+            n += 1
+        major, sub = _REC_FORMATS[fmt]
+        sf.write(str(path), np.asarray(audio).reshape(-1), SAMPLE_RATE, format=major, subtype=sub)
+        return path
+    except Exception:
+        log.exception("could not save recording")
+        return None
+
+
+def save_transcript(audio_path, text, cfg):
+    """Write the transcript next to the saved audio as <stem>.<provider>.txt."""
+    if not audio_path:
+        return
+    try:
+        provider = cfg.get("provider", DEFAULT_PROVIDER)
+        name = "parakeet" if provider == "parakeet_local" else provider
+        audio_path.with_name(f"{audio_path.stem}.{name}.txt").write_text((text or "") + "\n", encoding="utf-8")
+    except Exception:
+        log.exception("could not save transcript")
 
 
 def provider_url(cfg, p):
