@@ -187,6 +187,59 @@ def notify(msg, urgency="normal", timeout_ms=1500):
         pass
 
 
+# ydotool types US-QWERTY scancodes. On a German layout the same physical key
+# yields a different character, so we send the US character that sits on the
+# key carrying the wanted German one (e.g. "ä" -> "'", "z" -> "y").
+_DE_FROM_US = {
+    "z": "y", "y": "z", "Z": "Y", "Y": "Z",
+    "ä": "'", "Ä": '"', "ö": ";", "Ö": ":", "ü": "[", "Ü": "{",
+    "ß": "-", "?": "_", "+": "]", "*": "}", "#": "\\", "'": "|",
+    ";": "<", ":": ">", "-": "/", "_": "?",
+    '"': "@", "§": "#", "&": "^", "/": "&", "(": "*", ")": "(", "=": ")",
+}
+# Unchanged on both layouts; anything else unmapped is unreachable via ydotool.
+_DE_SAME = set("abcdefghijklmnopqrstuvwxABCDEFGHIJKLMNOPQRSTUVWX0123456789 \n\t.,!$%")
+_TYPO = {"’": "'", "‘": "'", "‚": "'", "„": '"', "“": '"',
+         "”": '"', "«": '"', "»": '"', "–": "-", "—": "-",
+         "…": "...", " ": " "}
+
+
+def _xkb_layout():
+    """First GNOME input source layout, e.g. 'de' or 'us', or None if unknown."""
+    try:
+        out = subprocess.run(
+            ["gsettings", "get", "org.gnome.desktop.input-sources", "sources"],
+            capture_output=True, text=True, timeout=2,
+        ).stdout
+    except Exception:
+        return None
+    import re
+    m = re.search(r"\('xkb',\s*'([a-z]+)", out)
+    return m.group(1) if m else None
+
+
+def to_ydotool_de(text):
+    """Translate text so that ydotool's US scancodes produce it on a German layout.
+    Characters with no plain or Shift key on QWERTZ (@, <, |, €, …) are dropped."""
+    import unicodedata
+    out, dropped = [], []
+    for ch in text:
+        for c in _TYPO.get(ch, ch):
+            if c in _DE_FROM_US:
+                out.append(_DE_FROM_US[c])
+            elif c in _DE_SAME:
+                out.append(c)
+            else:
+                base = unicodedata.normalize("NFKD", c)[:1]  # é -> e
+                if base and base != c and (base in _DE_SAME or base in _DE_FROM_US):
+                    out.append(_DE_FROM_US.get(base, base))
+                else:
+                    dropped.append(c)
+    if dropped:
+        log.warning("not typeable on German layout via ydotool, dropped: %r", "".join(dropped))
+    return "".join(out)
+
+
 def type_text(text):
     if not text:
         return
@@ -209,8 +262,9 @@ def type_text(text):
             if tool == "xdotool":
                 r = subprocess.run(["xdotool", "type", "--delay", "0", "--", text], check=False)
             else:
+                send = to_ydotool_de(text) if _xkb_layout() == "de" else text
                 r = subprocess.run(
-                    ["ydotool", "type", "--key-delay", "0", "--", text],
+                    ["ydotool", "type", "--key-delay", "0", "--", send],
                     check=False,
                     stderr=subprocess.DEVNULL,
                 )
