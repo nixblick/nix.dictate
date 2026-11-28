@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
+dictate.ico
 
 # personal word list and local recordings never go public
 words.tsv

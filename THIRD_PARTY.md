@@ -35,6 +35,13 @@ has to meet the GPLv3 for that bundle, or use a commercial PyQt licence.
 | [flozen1981/parakeet-primeline-onnx](https://huggingface.co/flozen1981/parakeet-primeline-onnx) | CC-BY-4.0 | German fine-tune by primeline |
 | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | CC-BY-4.0 | Base model by NVIDIA |
 
+## Optional text polishing (downloaded on demand from Settings, not in this repo)
+
+| Part | License | Note |
+|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) `llama-server` | MIT | pinned release build, run as a child process |
+| [Gemma 4](https://huggingface.co/collections/google/gemma-4) GGUF | Apache-2.0 (as stated by the upstream README) | small local model for the "written text" feature |
+
 ## External programs (called, not shipped)
 
 `ydotool`, `xdotool`, `ffmpeg`, `notify-send` are run as separate programs if present on the

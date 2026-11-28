@@ -3,6 +3,16 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.2.0] — 2026-11-28
+
+### Added (from upstream winidi/dictate, merged with its authorship)
+- Pie menu to pick a dictation mode while speaking, optional "written text" polishing through a
+  local Gemma 4 model (llama.cpp), German user interface, Windows support and setup kit.
+
+### Changed
+- The QWERTZ mapping, saved takes and the word list work inside the new upstream code paths;
+  THIRD_PARTY.md lists llama.cpp and Gemma 4.
+
 ## [0.1.0] — 2026-11-28
 
 First release as nix.dictate, continuing winidi/dictate (MIT) at commit 56ac487.
