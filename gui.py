@@ -5,6 +5,7 @@ import struct
 import sys
 import threading
 import time
+from pathlib import Path
 
 # pythonw.exe, which the Windows Start Menu shortcut uses, starts without a
 # console: sys.stdout and sys.stderr are None, and anything that prints fails.
@@ -19,9 +20,10 @@ from PyQt6.QtCore import QBuffer, QIODevice, Qt, QObject, QTimer, QUrl, pyqtSign
 from PyQt6.QtGui import QAction, QColor, QCursor, QDesktopServices, QIcon, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-    QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSpinBox, QSystemTrayIcon,
-    QTabWidget, QTextEdit, QVBoxLayout, QWidget,
+    QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
+    QPushButton, QSpinBox, QSystemTrayIcon, QTabWidget, QTextEdit, QToolButton,
+    QVBoxLayout, QWidget,
 )
 from pynput import keyboard, mouse
 
@@ -822,11 +824,47 @@ def write_app_icon(path):
 
 
 STATUS_STYLES = {
-    "ready":        ("#f3f3f3", "#222"),
+    "ready":        ("#f1f3f5", "#1f2328"),
     "recording":    ("#fde2e2", "#a00000"),
-    "transcribing": ("#fff3cc", "#8a6d00"),
+    "transcribing": ("#fff3cc", "#7a5d00"),
     "error":        ("#ffd6d6", "#9a0000"),
 }
+# Same meaning on a dark system theme: dark tint, light text.
+STATUS_STYLES_DARK = {
+    "ready":        ("#2b2f36", "#e6e6e6"),
+    "recording":    ("#4a1f22", "#ffb4b4"),
+    "transcribing": ("#47391a", "#ffe08a"),
+    "error":        ("#4a1f22", "#ffb4b4"),
+}
+HISTORY_SIZE = 8  # takes kept in the window's history (memory only, never saved)
+
+_KEY_NAMES = {"ctrl_r": "Right Ctrl", "ctrl_l": "Left Ctrl", "ctrl": "Ctrl", "alt_r": "AltGr",
+              "alt_l": "Left Alt", "alt": "Alt", "shift": "Shift", "super": "Super",
+              "caps_lock": "Caps Lock", "scroll_lock": "Scroll Lock", "pause": "Pause",
+              "insert": "Insert", "home": "Home", "end": "End", "page_up": "Page Up",
+              "page_down": "Page Down"}
+
+
+def _wordlist_rules():
+    """Number of rules (lines) in the word list, 0 if there is none."""
+    try:
+        return sum(1 for line in core.WORDLIST_PATH.read_text(encoding="utf-8-sig").splitlines()
+                   if line.strip() and not line.startswith("#") and "\t" in line)
+    except (OSError, UnicodeDecodeError):
+        return 0
+
+
+def key_name(key):
+    """'ctrl_r' -> 'Right Ctrl' (translated), 'f9' -> 'F9'."""
+    k = (key or "").lower()
+    return tr(_KEY_NAMES[k]) if k in _KEY_NAMES else k.upper()
+
+
+def app_version():
+    try:
+        return (Path(__file__).resolve().parent / "VERSION").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 class MainWindow(QMainWindow):
@@ -869,35 +907,100 @@ class MainWindow(QMainWindow):
         v.setContentsMargins(20, 18, 20, 18)
         v.setSpacing(12)
 
+        self._dark = self.palette().window().color().lightness() < 128
+        muted = "#9aa0a6" if self._dark else "#6a737d"
+        self._muted = muted
+
         header = QHBoxLayout()
         title = QLabel(APP_NAME)
         title.setStyleSheet("font-size: 20px; font-weight: 600;")
         header.addWidget(title)
+        ver = app_version()
+        if ver:
+            ver_label = QLabel(ver)
+            ver_label.setStyleSheet(f"color: {muted}; padding-top: 5px;")
+            header.addWidget(ver_label)
         header.addStretch()
+        self.words_btn = QToolButton()
+        self.words_btn.clicked.connect(self.open_wordlist)
+        self.recs_btn = QToolButton()
+        self.recs_btn.clicked.connect(self.open_recordings)
         self.settings_btn = QPushButton(tr("Settings"))
         self.settings_btn.clicked.connect(lambda: self.open_settings())
+        for btn in (self.words_btn, self.recs_btn):
+            btn.setAutoRaise(True)
+            header.addWidget(btn)
         header.addWidget(self.settings_btn)
         v.addLayout(header)
 
+        # Status card: what is happening, what to do next, and while recording
+        # the elapsed time and a level meter (does the microphone hear anything?).
+        self.status_card = QFrame()
+        self.status_card.setObjectName("statusCard")
+        card = QVBoxLayout(self.status_card)
+        card.setContentsMargins(16, 18, 16, 16)
+        card.setSpacing(6)
         self.status_label = QLabel(tr("Ready"))
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(self.status_label)
+        card.addWidget(self.status_label)
+        self.hint_label = QLabel()
+        self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        card.addWidget(self.hint_label)
+        self.level_bar = QProgressBar()
+        self.level_bar.setRange(0, 100)
+        self.level_bar.setTextVisible(False)
+        self.level_bar.setFixedHeight(6)
+        keep = self.level_bar.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)
+        self.level_bar.setSizePolicy(keep)
+        self.level_bar.setVisible(False)
+        card.addWidget(self.level_bar)
+        v.addWidget(self.status_card)
+        self._rec_started = None
+        self._rec_timer = QTimer(self)
+        self._rec_timer.setInterval(100)
+        self._rec_timer.timeout.connect(self._rec_tick)
 
+        # Settings at a glance, in words instead of config values.
         self.info_label = QLabel()
-        self.info_label.setStyleSheet("color: #666; padding: 2px 0;")
+        self.info_label.setWordWrap(True)
+        self.info_label.setStyleSheet(f"color: {muted}; padding: 0 2px;")
         v.addWidget(self.info_label)
 
+        last_head = QHBoxLayout()
         self.last_label = QLabel(tr("Last transcription:"))
-        v.addWidget(self.last_label)
+        self.last_label.setStyleSheet("font-weight: 600;")
+        last_head.addWidget(self.last_label)
+        last_head.addStretch()
+        self.copy_btn = QToolButton()
+        self.copy_btn.setAutoRaise(True)
+        self.copy_btn.setEnabled(False)
+        self.copy_btn.clicked.connect(lambda: self._copy(self._last_text))
+        last_head.addWidget(self.copy_btn)
+        v.addLayout(last_head)
+        self._last_text = ""
         self.last = QTextEdit()
         self.last.setReadOnly(True)
-        self.last.setMaximumHeight(110)
+        self.last.setMaximumHeight(96)
+        border = "#3c4043" if self._dark else "#d0d7de"
         self.last.setStyleSheet(
-            "QTextEdit { background: #fafafa; border: 1px solid #ddd; border-radius: 6px; padding: 6px; }"
+            f"QTextEdit {{ background: palette(base); border: 1px solid {border}; border-radius: 8px; padding: 4px; }}"
         )
         v.addWidget(self.last)
 
-        v.addStretch()
+        # History of this session's takes (memory only): click copies a take again.
+        self.history_label = QLabel()
+        self.history_label.setStyleSheet("font-weight: 600;")
+        v.addWidget(self.history_label)
+        self.history = QListWidget()
+        self.history.setStyleSheet(
+            f"QListWidget {{ background: palette(base); border: 1px solid {border}; border-radius: 8px; padding: 2px; }}"
+            f"QListWidget::item {{ padding: 4px 6px; }}"
+        )
+        self.history.itemClicked.connect(lambda it: self._copy(it.data(Qt.ItemDataRole.UserRole)))
+        v.addWidget(self.history, 1)
+        self._history_placeholder()
+        self._retranslate_main()
 
         self.tray = None
         if QSystemTrayIcon.isSystemTrayAvailable():
@@ -996,14 +1099,90 @@ class MainWindow(QMainWindow):
         self.open_settings()
 
     def update_info(self):
-        mode_name = tr("Push-to-talk") if self.cfg["mode"] == "ptt" else tr("Toggle")
-        thr = float(self.cfg.get("threshold", 0.0))
-        thr_str = tr("     Min hold: {thr}s", thr=f"{thr:.1f}") if thr > 0 else ""
-        pol = tr("     Written text: on") if self.cfg.get("polish_enabled") else ""
-        self.info_label.setText(tr(
-            "Mode: {mode}     Hotkey: {key}     Model: {model}{thr}{pol}",
-            mode=mode_name, key=self.cfg["key"].upper(), model=self.cfg["model"], thr=thr_str, pol=pol,
-        ))
+        cfg = self.cfg
+        prov = core.PROVIDERS.get(cfg.get("provider"), {})
+        engine = tr("Local, offline") if prov.get("is_local") else prov.get("label", cfg.get("provider", ""))
+        parts = [engine]
+        if cfg.get("save_recordings"):
+            parts.append(tr("recordings: {fmt}", fmt=(cfg.get("recordings_format") or "flac").upper()))
+        rules = _wordlist_rules()
+        if rules:
+            parts.append(tr("word list: {n}", n=rules))
+        if cfg.get("polish_enabled"):
+            parts.append(tr("Written text: on"))
+        thr = float(cfg.get("threshold", 0.0))
+        if thr > 0:
+            parts.append(tr("min hold {thr}s", thr=f"{thr:.1f}"))
+        self.info_label.setText("  ·  ".join(parts))
+        self.info_label.setToolTip(tr("Model: {model}", model=cfg.get("model", "")))
+        if not self.recording_active and getattr(self, "_state", "ready") == "ready":
+            self._set_hint("ready")
+
+    def _retranslate_main(self):
+        self.words_btn.setText(tr("Word list"))
+        self.words_btn.setToolTip(tr("Edit word list"))
+        self.recs_btn.setText(tr("Recordings"))
+        self.recs_btn.setToolTip(tr("Open recordings"))
+        self.copy_btn.setText(tr("Copy"))
+        self.history_label.setText(tr("Earlier in this session:"))
+        if self.history.count() == 1 and self.history.item(0).data(Qt.ItemDataRole.UserRole) is None:
+            self._history_placeholder()
+
+    def _history_placeholder(self):
+        self.history.clear()
+        it = QListWidgetItem(tr("Earlier takes appear here. Click one to copy it again."))
+        it.setFlags(Qt.ItemFlag.NoItemFlags)
+        it.setData(Qt.ItemDataRole.UserRole, None)
+        self.history.addItem(it)
+
+    def _add_history(self, text):
+        first = self.history.item(0)
+        if first is not None and first.data(Qt.ItemDataRole.UserRole) is None:
+            self.history.clear()
+        one_line = " ".join(text.split())
+        it = QListWidgetItem(f"{time.strftime('%H:%M')}   {one_line}")
+        it.setData(Qt.ItemDataRole.UserRole, text)
+        it.setToolTip(tr("Click to copy"))
+        self.history.insertItem(0, it)
+        while self.history.count() > HISTORY_SIZE:
+            self.history.takeItem(self.history.count() - 1)
+
+    def _copy(self, text):
+        if not text:
+            return
+        QApplication.clipboard().setText(text)
+        self._flash_hint(tr("Copied to the clipboard"))
+
+    def _flash_hint(self, msg):
+        if self.recording_active:
+            return
+        self.hint_label.setText(msg)
+        QTimer.singleShot(2000, lambda: None if self.recording_active else self._set_hint(self._state))
+
+    def _set_hint(self, state):
+        key = key_name(self.cfg.get("key"))
+        ptt = self.cfg.get("mode") == "ptt"
+        if state == "ready":
+            msg = tr("Hold {key} and speak", key=key) if ptt else tr("Tap {key} to start dictating", key=key)
+        elif state == "transcribing":
+            msg = tr("The text appears where your cursor is")
+        elif state == "error":
+            msg = tr("Details in the log; Settings to change the engine")
+        else:
+            msg = ""
+        self.hint_label.setText(msg)
+
+    def _rec_tick(self):
+        if self._rec_started is None:
+            return
+        secs = int(time.monotonic() - self._rec_started)
+        key = key_name(self.cfg.get("key"))
+        stop = tr("release {key} to stop", key=key) if self.cfg.get("mode") == "ptt" \
+            else tr("tap {key} to stop", key=key)
+        self.hint_label.setText(f"{secs // 60}:{secs % 60:02d}  ·  {stop}")
+        lvl = self.recorder.level()
+        # Square-root scale: quiet speech (~1000) still moves the bar visibly.
+        self.level_bar.setValue(min(100, int(100 * (lvl / 20000) ** 0.5)))
 
     def retranslate(self):
         """The UI language changed in Settings: redo the main window's texts.
@@ -1011,6 +1190,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(APP_NAME)
         self.settings_btn.setText(tr("Settings"))
         self.last_label.setText(tr("Last transcription:"))
+        self._retranslate_main()
         if self.tray:
             self.a_show.setText(tr("Show window"))
             self.a_polish.setText(tr("Written text (polish)"))
@@ -1297,6 +1477,11 @@ class MainWindow(QMainWindow):
                 self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
             else:
                 self.last.setPlainText(text)
+            if self._last_text:
+                self._add_history(self._last_text)  # the take shown above moves down
+            self._last_text = text
+            self.copy_btn.setEnabled(True)
+            self.update_info()  # the word list may have grown meanwhile
         self.set_status("ready", tr("Ready"))
 
     def on_notify(self, msg, urgency, timeout_ms):
@@ -1313,12 +1498,29 @@ class MainWindow(QMainWindow):
         threading.Thread(target=core.notify, args=(msg[:200], "critical", 5000), daemon=True).start()
 
     def set_status(self, state, msg):
-        bg, fg = STATUS_STYLES.get(state, STATUS_STYLES["ready"])
+        styles = STATUS_STYLES_DARK if self._dark else STATUS_STYLES
+        bg, fg = styles.get(state, styles["ready"])
+        self._state = state
         self.status_label.setText(msg)
-        self.status_label.setStyleSheet(
-            f"font-size: 24px; padding: 28px; border-radius: 10px;"
-            f"background: {bg}; color: {fg};"
+        self.status_label.setStyleSheet(f"font-size: 24px; font-weight: 500; color: {fg}; background: transparent;")
+        self.hint_label.setStyleSheet(f"color: {fg}; background: transparent;")
+        self.status_card.setStyleSheet(f"QFrame#statusCard {{ background: {bg}; border-radius: 12px; }}")
+        self.level_bar.setStyleSheet(
+            f"QProgressBar {{ background: rgba(127,127,127,0.18); border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background: {fg}; border-radius: 3px; }}"
         )
+        if state == "recording":
+            if self._rec_started is None:
+                self._rec_started = time.monotonic()
+                self.level_bar.setValue(0)
+                self._rec_timer.start()
+            self.level_bar.setVisible(True)
+            self._rec_tick()
+        else:
+            self._rec_started = None
+            self._rec_timer.stop()
+            self.level_bar.setVisible(False)
+            self._set_hint(state)
         if self.tray:
             self.tray.setToolTip(f"{APP_NAME} — {msg}")
 

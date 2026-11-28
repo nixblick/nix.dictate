@@ -85,17 +85,20 @@ def _load():
         return compiled
 
 
-def _already_right(text, start, end, right):
-    """True if [start, end) lies inside an occurrence of `right` (case-insensitive),
-    e.g. "gitignore" inside ".gitignore" or "nix" inside "nix.dictate"."""
+def _inside_right(text, start, end, right):
+    """If [start, end) lies inside an occurrence of `right` that differs at most in case
+    (".gitignore" around "gitignore", "Nixblick Analytics" for "nixblick Analytics"),
+    return the matching slice of `right`, so that spot ends up spelled right without
+    doubling anything. Otherwise None."""
     low, r = text.lower(), right.lower()
-    lo = max(0, start - len(r) + 1)
-    i = low.find(r, lo)
+    if len(low) != len(text) or len(r) != len(right):  # rare case-folding length changes
+        return None
+    i = low.find(r, max(0, start - len(r) + 1))
     while i != -1 and i <= start:
         if i + len(r) >= end:
-            return True
+            return right[start - i:end - i]
         i = low.find(r, i + 1)
-    return False
+    return None
 
 
 def apply_wordlist(text):
@@ -109,8 +112,7 @@ def apply_wordlist(text):
 
     def repl(m):
         right = rights[int(m.lastgroup[1:])]
-        if _already_right(m.string, m.start(), m.end(), right):
-            return m.group(0)
-        return right
+        inside = _inside_right(m.string, m.start(), m.end(), right)
+        return right if inside is None else inside
 
     return rx.sub(repl, text)

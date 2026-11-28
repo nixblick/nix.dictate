@@ -3,6 +3,25 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.4.0] — 2026-11-28
+
+### Added
+- Window: status card with the next step ("Tap Right Ctrl to start dictating"), elapsed time and
+  a level meter while recording; settings at a glance in words (engine, recordings format, word
+  list size); **Copy** for the last transcription; the earlier takes of this session (memory
+  only, at most 8), click copies again; **Word list** and **Recordings** buttons in the header;
+  version next to the title; colors for light and dark system themes; no layout jump when a
+  recording starts.
+- `wordlist_candidates.py`: words from your transcripts that no German or English dictionary
+  knows, most frequent first with an example; `--ok WORD` keeps correct words quiet
+  (`words-ok.txt`). Uses aspell, no new Python dependency.
+- Tests for the window (offscreen) and the candidate finder; 20 tests in all.
+
+### Fixed
+- Word list: corrections that differ only in case now apply ("Nixblick Analytics" ->
+  "nixblick Analytics", "Hinjas" -> "hinjas"); before, any spot that matched the right
+  spelling case-insensitively was left alone. Still no doubling (".Gitignore" -> ".gitignore").
+
 ## [0.3.0] — 2026-11-28
 
 ### Fixed (code review of the nix.dictate additions)

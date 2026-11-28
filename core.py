@@ -482,10 +482,15 @@ class Recorder:
     def __init__(self):
         self._take = None
         self.lock = threading.Lock()
+        self._level = 0  # peak of the latest audio block, for the level meter
 
     @property
     def recording(self):
         return self._take is not None
+
+    def level(self):
+        """Peak (0..32767) of the most recent block while recording, else 0. Never blocks."""
+        return self._level if self._take is not None else 0
 
     def start(self):
         with self.lock:
@@ -495,6 +500,8 @@ class Recorder:
 
             def callback(indata, n, time_info, status):
                 frames.append(indata.copy())
+                # int32: abs(-32768) overflows in int16
+                self._level = int(np.abs(indata.astype(np.int32)).max()) if len(indata) else 0
 
             stream = sd.InputStream(
                 samplerate=SAMPLE_RATE,
@@ -502,6 +509,7 @@ class Recorder:
                 dtype="int16",
                 callback=callback,
             )
+            self._level = 0
             stream.start()
             self._take = (stream, frames)
 

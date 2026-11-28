@@ -133,6 +133,21 @@ Claude Code	Cloud Code
 - Grow it from your own takes: the saved transcripts show what the model heard. Avoid variants
   that are real words in your texts.
 - Above ~1,000 variants every take gets slower; the log warns.
+- A spot that differs only in case is set to the right spelling ("Nixblick Analytics" ->
+  "nixblick Analytics"), without doubling anything.
+
+**Finding candidates.** `wordlist_candidates.py` reads your saved transcripts, applies the list
+and prints the words neither the German nor the English dictionary knows, most frequent first,
+each with a short example — usually exactly the names the model mishears for you:
+
+```bash
+.venv/bin/python3 wordlist_candidates.py              # transcripts in the recordings folder
+.venv/bin/python3 wordlist_candidates.py --min 2      # only words seen at least twice
+.venv/bin/python3 wordlist_candidates.py --ok Repo MP3   # correct words: never suggest again
+```
+
+It uses `aspell` with `aspell-de` and `aspell-en` (no Python dependency) and runs offline.
+Words marked `--ok` go to `words-ok.txt` next to `words.tsv`.
 
 ## Keeping recordings and transcribing files
 
@@ -160,6 +175,15 @@ It reads anything ffmpeg reads, cuts at pauses (default at most 30 s per line) a
 with the local Parakeet model (~1.2 GB RAM; 4.5 min of audio took 27 s on 4 threads). It works
 headless (over SSH), writes to `<name>.part` and renames at the end, and never overwrites an
 existing transcript without `--force`.
+
+## The window
+
+The status card says what to do next ("Tap Right Ctrl to start dictating"); while recording it
+shows the elapsed time and a level meter, so you see at once whether the microphone hears you.
+Below: the last transcription with a **Copy** button and the earlier takes of this session —
+click one to copy it again. The history lives in memory only and is gone when the app quits.
+**Word list** and **Recordings** open the word list and the recordings folder. Colors follow a
+light or dark system theme.
 
 ## Typing on German keyboards (Wayland)
 

@@ -17,6 +17,8 @@ bretteins-App\tPred 1 App|Brett eins App
 ABC\tx y z w
 LONG\txyzw App
 Claude Code\tCloud Code
+nixblick Analytics\tNixblick Analytics|Nix Blick Analytics
+hinjas\tHinyas|Hinjas
 """
 
 
@@ -46,6 +48,12 @@ class WordList(unittest.TestCase):
         self.assertEqual(self.fix("steht in der .gitignore drin"), "steht in der .gitignore drin")
         self.assertEqual(self.fix("ich nutze nix.dictate gern"), "ich nutze nix.dictate gern")
         self.assertEqual(self.fix("per GitIg und git Ignore"), "per .gitignore und .gitignore")
+
+    def test_case_only_fixes(self):
+        self.assertEqual(self.fix("das sind Nixblick Analytics mit"), "das sind nixblick Analytics mit")
+        self.assertEqual(self.fix("Hinjas und Hinyas"), "hinjas und hinjas")
+        self.assertEqual(self.fix("in der .Gitignore"), "in der .gitignore")
+        self.assertEqual(self.fix("mit Nix.dictate"), "mit nix.dictate")  # only the matched part is touched
 
     def test_longest_variant_by_letters(self):
         self.assertEqual(self.fix("xyzw App"), "LONG")
