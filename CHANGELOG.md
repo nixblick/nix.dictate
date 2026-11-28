@@ -3,6 +3,27 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.5.0] — 2026-11-28
+
+### Added
+- Transcribe a file from the app: **File…** in the window and **Transcribe a file…** in the tray.
+  Uses the recognizer the app has already loaded (no second model in memory), shows progress in
+  the status card and tray, opens the transcript when done.
+- Speaker split, experimental: `transcribe_file.py --speakers [N] --names "A,B"` and a checkbox in
+  the file dialog. New `diarize.py` (sherpa-onnx: pyannote segmentation + WeSpeaker embeddings),
+  turns merged, overlaps cut, speakers numbered by first appearance. Output
+  `<name>.speakers.parakeet.txt`. Models are downloaded by hand (README, "Who said what").
+  Measured on a real 90-minute one-microphone interview: not usable yet (labels mixed); see README.
+- Tests for speaker turns and names; 25 tests in all.
+
+### Fixed
+- `wordlist_candidates.py ... | head` no longer ends with a BrokenPipe traceback.
+
+### Tried and left out
+- Hotwords (sherpa-onnx `modified_beam_search` with a hotword list) on eight hard spots of the
+  interview: one fix ("OpenClaw"), the beam search was ~1.6x slower and dropped whole sentences
+  twice. The greedy decoder stays; the word list does the corrections.
+
 ## [0.4.0] — 2026-11-28
 
 ### Added

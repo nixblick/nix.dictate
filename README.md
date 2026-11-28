@@ -176,6 +176,32 @@ with the local Parakeet model (~1.2 GB RAM; 4.5 min of audio took 27 s on 4 thre
 headless (over SSH), writes to `<name>.part` and renames at the end, and never overwrites an
 existing transcript without `--force`.
 
+## Who said what (experimental)
+
+`transcribe_file.py --speakers [N]` first splits a file by speaker, then transcribes each turn:
+`[00:03:54] Interviewer: …`. Without N it counts the speakers itself; `--names "Interviewer,Me"`
+names them in the order they first speak. Output: `<name>.speakers.parakeet.txt`. In the app:
+**File…** (or tray **Transcribe a file…**), tick *Split by speaker*. It runs offline with the
+same recognizer the app has loaded, so no second copy of the model in memory.
+
+It needs two small models (~32 MB) in `~/.local/share/dictate/models/diarization/`
+(Windows: `%LOCALAPPDATA%\Dictate\models\diarization\`):
+
+```bash
+D=~/.local/share/dictate/models/diarization; mkdir -p "$D" && cd "$D"
+R=https://github.com/k2-fsa/sherpa-onnx/releases/download
+curl -LO $R/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
+tar -xjf sherpa-onnx-pyannote-segmentation-3-0.tar.bz2
+mv sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx segmentation.int8.onnx
+curl -L -o embedding.onnx $R/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx
+```
+
+**How well it works — measured, not promised.** On a 90-minute interview recorded with one
+microphone (two speakers, one of them farther away), the split took 21 minutes and was not
+usable: turns of both people ended up under both labels. On a short single-speaker note it
+correctly found one speaker. Check the names in the result before you rely on them; better
+speaker models are being tried.
+
 ## The window
 
 The status card says what to do next ("Tap Right Ctrl to start dictating"); while recording it

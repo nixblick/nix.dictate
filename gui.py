@@ -20,7 +20,7 @@ from PyQt6.QtCore import QBuffer, QIODevice, Qt, QObject, QTimer, QUrl, pyqtSign
 from PyQt6.QtGui import QAction, QColor, QCursor, QDesktopServices, QIcon, QLinearGradient, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-    QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
     QPushButton, QSpinBox, QSystemTrayIcon, QTabWidget, QTextEdit, QToolButton,
     QVBoxLayout, QWidget,
@@ -118,6 +118,8 @@ class Bridge(QObject):
     mode_changed = pyqtSignal(object)         # pie segment index or None
     error = pyqtSignal(str)
     notify = pyqtSignal(str, str, int)   # msg, urgency, timeout_ms
+    file_progress = pyqtSignal(str)      # file transcription: short status
+    file_done = pyqtSignal(str, str)     # output path, error ("" when fine)
 
 
 class SettingsDialog(QDialog):
@@ -867,6 +869,65 @@ def app_version():
         return ""
 
 
+class FileJobDialog(QDialog):
+    """Pick an audio/video file and how to transcribe it (optionally split by speaker)."""
+
+    def __init__(self, parent=None, start_dir=""):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Transcribe a file"))
+        self.path = ""
+        self._start_dir = start_dir
+        form = QFormLayout(self)
+        row = QHBoxLayout()
+        self.file_label = QLabel(tr("No file chosen"))
+        self.file_label.setWordWrap(True)
+        pick = QPushButton(tr("Choose..."))
+        pick.clicked.connect(self._pick)
+        row.addWidget(self.file_label, 1)
+        row.addWidget(pick)
+        form.addRow(tr("File:"), row)
+        self.split = QCheckBox(tr("Split by speaker (experimental, check the names)"))
+        self.split.setChecked(False)
+        form.addRow("", self.split)
+        self.count = QSpinBox()
+        self.count.setRange(0, 10)
+        self.count.setValue(2)
+        self.count.setSpecialValueText(tr("count them"))
+        form.addRow(tr("Speakers:"), self.count)
+        self.names = QLineEdit()
+        self.names.setPlaceholderText(tr("e.g. Interviewer, Me — in the order they first speak"))
+        form.addRow(tr("Names:"), self.names)
+        self.split.toggled.connect(self.count.setEnabled)
+        self.split.toggled.connect(self.names.setEnabled)
+        self.count.setEnabled(False)
+        self.names.setEnabled(False)
+        self.hint = QLabel(tr("The transcript is saved next to the file. Runs offline; "
+                              "an hour of audio takes several minutes."))
+        self.hint.setWordWrap(True)
+        self.hint.setStyleSheet("color: #777;")
+        form.addRow(self.hint)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Transcribe"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(False)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        form.addRow(self.buttons)
+
+    def _pick(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("Choose an audio or video file"), self._start_dir,
+            tr("Audio and video") + " (*.mp3 *.m4a *.wav *.flac *.ogg *.opus *.aac *.mp4 *.mkv *.webm *.mov);;"
+            + tr("All files") + " (*)")
+        if path:
+            self.path = path
+            self.file_label.setText(Path(path).name)
+            self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(True)
+
+    def job(self):
+        """(path, speakers or None, names)."""
+        return self.path, (self.count.value() if self.split.isChecked() else None), self.names.text()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -885,6 +946,9 @@ class MainWindow(QMainWindow):
         self.bridge.mode_changed.connect(self.on_mode_changed)
         self.bridge.error.connect(self.on_error)
         self.bridge.notify.connect(self.on_notify)
+        self.bridge.file_progress.connect(self.on_file_progress)
+        self.bridge.file_done.connect(self.on_file_done)
+        self._file_job = None
         # Pie menu: the tracker runs on listener threads, the overlay on this one.
         self.tracker = pie.GestureTracker(lambda seg: self.bridge.mode_changed.emit(seg))
         self._pie = None
@@ -925,9 +989,11 @@ class MainWindow(QMainWindow):
         self.words_btn.clicked.connect(self.open_wordlist)
         self.recs_btn = QToolButton()
         self.recs_btn.clicked.connect(self.open_recordings)
+        self.file_btn = QToolButton()
+        self.file_btn.clicked.connect(self.transcribe_file_dialog)
         self.settings_btn = QPushButton(tr("Settings"))
         self.settings_btn.clicked.connect(lambda: self.open_settings())
-        for btn in (self.words_btn, self.recs_btn):
+        for btn in (self.file_btn, self.words_btn, self.recs_btn):
             btn.setAutoRaise(True)
             header.addWidget(btn)
         header.addWidget(self.settings_btn)
@@ -1019,11 +1085,14 @@ class MainWindow(QMainWindow):
             a_words.triggered.connect(self.open_wordlist)
             a_recs = QAction(tr("Open recordings"), self)
             a_recs.triggered.connect(self.open_recordings)
+            self.a_file = QAction(tr("Transcribe a file..."), self)
+            self.a_file.triggered.connect(self.transcribe_file_dialog)
             menu.addAction(a_show)
             menu.addAction(self.a_polish)
             menu.addSeparator()
             menu.addAction(a_words)
             menu.addAction(a_recs)
+            menu.addAction(self.a_file)
             menu.addSeparator()
             menu.addAction(a_quit)
             self.tray.setContextMenu(menu)
@@ -1123,6 +1192,8 @@ class MainWindow(QMainWindow):
         self.words_btn.setToolTip(tr("Edit word list"))
         self.recs_btn.setText(tr("Recordings"))
         self.recs_btn.setToolTip(tr("Open recordings"))
+        self.file_btn.setText(tr("File..."))
+        self.file_btn.setToolTip(tr("Transcribe a file (interviews, meetings), optionally by speaker"))
         self.copy_btn.setText(tr("Copy"))
         self.history_label.setText(tr("Earlier in this session:"))
         if self.history.count() == 1 and self.history.item(0).data(Qt.ItemDataRole.UserRole) is None:
@@ -1195,6 +1266,7 @@ class MainWindow(QMainWindow):
             self.a_show.setText(tr("Show window"))
             self.a_polish.setText(tr("Written text (polish)"))
             self.a_quit.setText(tr("Quit"))
+            self.a_file.setText(tr("Transcribe a file..."))
         self.set_status("ready", tr("Ready"))
         self.update_info()
 
@@ -1212,6 +1284,70 @@ class MainWindow(QMainWindow):
             core.log.exception("could not create recordings dir %s", path)
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def transcribe_file_dialog(self):
+        if self._file_job:
+            self.show_window()
+            return
+        dlg = FileJobDialog(self, str(core.recordings_base(self.cfg)))
+        if dlg.exec() != QDialog.DialogCode.Accepted or not dlg.path:
+            return
+        path, speakers, names = dlg.job()
+        import transcribe_file
+        out = transcribe_file.default_out(Path(path), speakers is not None)
+        if out.exists():
+            ok = QMessageBox.question(self, APP_NAME, tr("{name} exists. Overwrite?", name=out.name))
+            if ok != QMessageBox.StandardButton.Yes:
+                return
+        self._file_job = (path, out)
+        self.file_btn.setEnabled(False)
+        if self.tray:
+            self.a_file.setEnabled(False)
+        threading.Thread(target=self._file_worker, args=(path, out, speakers, names), daemon=True).start()
+
+    def _file_worker(self, path, out, speakers, names):
+        try:
+            import diarize
+            import local_stt
+            import transcribe_file
+            if not local_stt.model_installed():
+                raise RuntimeError(tr("The local model is not installed — Settings, provider Local"))
+            if speakers is not None and not diarize.models_installed():
+                raise RuntimeError(tr("Speaker models missing in {dir} — see README, 'Who said what'",
+                                      dir=diarize.MODEL_DIR))
+            rec = local_stt.get_recognizer()
+            rec.wait_ready()
+            if not rec.is_ready():
+                raise RuntimeError(str(rec._load_error))
+            core.log.info("file transcription started (%s)", "by speaker" if speakers is not None else "plain")
+            t0 = time.monotonic()
+            transcribe_file.transcribe_to(rec, Path(path), out, speakers=speakers, names=names,
+                                          progress=self.bridge.file_progress.emit)
+            core.log.info("file transcription done in %.0fs", time.monotonic() - t0)
+            self.bridge.file_done.emit(str(out), "")
+        except Exception as e:
+            core.log.exception("file transcription failed")
+            self.bridge.file_done.emit(str(out), str(e))
+
+    def on_file_progress(self, msg):
+        name = Path(self._file_job[0]).name if self._file_job else ""
+        if self.tray:
+            self.tray.setToolTip(f"{APP_NAME} — {name}: {msg}")
+        if not self.recording_active and getattr(self, "_state", "ready") == "ready":
+            self.hint_label.setText(f"{name}: {msg}")
+
+    def on_file_done(self, out, err):
+        self._file_job = None
+        self.file_btn.setEnabled(True)
+        if self.tray:
+            self.a_file.setEnabled(True)
+            self.tray.setToolTip(APP_NAME)
+        if err:
+            self.on_error(err)
+            return
+        self._set_hint(getattr(self, "_state", "ready"))
+        self.on_notify(tr("Transcript ready: {name}", name=Path(out).name), "normal", 6000)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(out))
 
     def open_settings(self, tab=0):
         dlg = SettingsDialog(self.cfg, self)

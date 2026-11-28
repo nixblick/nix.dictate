@@ -35,6 +35,13 @@ has to meet the GPLv3 for that bundle, or use a commercial PyQt licence.
 | [flozen1981/parakeet-primeline-onnx](https://huggingface.co/flozen1981/parakeet-primeline-onnx) | CC-BY-4.0 | German fine-tune by primeline |
 | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | CC-BY-4.0 | Base model by NVIDIA |
 
+## Optional speaker split (downloaded by hand, not in this repo)
+
+| Model | License | Attribution |
+|---|---|---|
+| [pyannote segmentation 3.0](https://huggingface.co/pyannote/segmentation-3.0), ONNX export by [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/releases/tag/speaker-segmentation-models) | MIT | © 2022 CNRS |
+| [WeSpeaker](https://github.com/wenet-e2e/wespeaker) ResNet34-LM, VoxCeleb | CC-BY-4.0 (model, after its dataset VoxCeleb); WeSpeaker code Apache-2.0 | WeNet community; VoxCeleb by the University of Oxford VGG |
+
 ## Optional text polishing (downloaded on demand from Settings, not in this repo)
 
 | Part | License | Note |
@@ -44,5 +51,5 @@ has to meet the GPLv3 for that bundle, or use a commercial PyQt licence.
 
 ## External programs (called, not shipped)
 
-`ydotool`, `xdotool`, `ffmpeg`, `notify-send` are run as separate programs if present on the
+`ydotool`, `xdotool`, `ffmpeg`, `notify-send`, `aspell` (word list candidates) are run as separate programs if present on the
 system; they are not part of this repository and keep their own licenses.

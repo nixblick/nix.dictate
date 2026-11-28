@@ -21,6 +21,7 @@ import argparse
 import json
 import re
 import shutil
+import signal
 import subprocess
 import sys
 from collections import Counter
@@ -106,6 +107,8 @@ def candidates(texts, known, unknown_in):
 
 
 def main():
+    if hasattr(signal, "SIGPIPE"):  # `... | head` ends quietly instead of a traceback
+        signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("targets", nargs="*", help="folders or files (default: recordings folder)")
     ap.add_argument("--min", type=int, default=1, help="only words seen at least this often")
