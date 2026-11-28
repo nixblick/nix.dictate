@@ -134,6 +134,54 @@ DEFAULT_CONFIG = {
     "recordings_format":     "flac", # flac (lossless, ~half of wav), wav or mp3
 }
 
+WORDLIST_PATH = CONFIG_DIR / "words.tsv"
+_wordlist_cache = {"mtime": None, "rules": []}
+
+
+def _load_wordlist():
+    """Rules from words.tsv: 'right<TAB>heard 1|heard 2|…' per line, '#' comments.
+    Each heard variant matches case-insensitively as whole words, with any mix of
+    spaces and hyphens between its parts ("Pred 1" also hits "Pred-1", "PRED1")."""
+    import re
+    try:
+        mtime = WORDLIST_PATH.stat().st_mtime
+    except OSError:
+        return []
+    if mtime == _wordlist_cache["mtime"]:
+        return _wordlist_cache["rules"]
+    rules = []
+    for raw in WORDLIST_PATH.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "\t" not in line:
+            continue
+        right, heard = line.split("\t", 1)
+        right = right.strip()
+        for variant in heard.split("|"):
+            parts = [p for p in re.split(r"[\s\-]+", variant.strip()) if p]
+            if not parts or not right:
+                continue
+            pat = r"[\s\-]*".join(re.escape(p) for p in parts)
+            rules.append((re.compile(rf"(?<!\w){pat}(?!\w)", re.IGNORECASE), right))
+    # longest variants first, so "Brett eins App" wins over "Brett eins"
+    rules.sort(key=lambda r: -len(r[0].pattern))
+    _wordlist_cache.update(mtime=mtime, rules=rules)
+    return rules
+
+
+def apply_wordlist(text):
+    """Replace misheard names (products, repos, people) with their right spelling."""
+    if not text:
+        return text
+    try:
+        rules = _load_wordlist()
+    except Exception:
+        log.exception("could not read word list %s", WORDLIST_PATH)
+        return text
+    for rx, right in rules:
+        text = rx.sub(lambda m: right, text)
+    return text
+
+
 RECORDINGS_DIR = Path.home() / ".local" / "share" / "dictate" / "recordings"
 _REC_FORMATS = {"flac": ("FLAC", "PCM_16"), "wav": ("WAV", "PCM_16"), "mp3": ("MP3", "MPEG_LAYER_III")}
 

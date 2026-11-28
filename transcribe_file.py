@@ -16,6 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
+import core
 import local_stt
 
 
@@ -41,7 +42,7 @@ def transcribe_pieces(rec: local_stt.LocalRecognizer, audio: np.ndarray, chunk_s
         text = rec._decode(piece)
         if not text and len(piece) > local_stt.RETRY_CHUNK_S * local_stt.TARGET_SR:
             text = " ".join(t for t in map(rec._decode, local_stt._split(piece, local_stt.RETRY_CHUNK_S)) if t)
-        yield start / local_stt.TARGET_SR, text
+        yield start / local_stt.TARGET_SR, core.apply_wordlist(text)
         start += len(piece)
 
 

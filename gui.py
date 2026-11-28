@@ -604,6 +604,7 @@ class MainWindow(QMainWindow):
             return
         core.log.info("transcribed %.1fs audio, peak %d, %d chars in %.1fs",
                       secs, peak, len(text or ""), time.monotonic() - t0)
+        text = core.apply_wordlist(text)
         core.save_transcript(saved, text, self.cfg)
         if not text:
             # Peak is out of 32768; a live mic with speech is in the thousands.

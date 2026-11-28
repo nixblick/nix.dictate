@@ -70,6 +70,20 @@ Latency on a modest desktop CPU (measured on a Ryzen 9 workstation, 4 sherpa-onn
 
 Attribution (CC-BY-4.0): [primeline](https://huggingface.co/flozen1981/parakeet-primeline-onnx) (fine-tune), [NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (base model), [k2-fsa/sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (runtime).
 
+## Word list (names the model mishears)
+
+`~/.config/dictate/words.tsv` fixes names after transcription, for every take and for
+`transcribe_file.py`. One rule per line, `right<TAB>heard 1|heard 2|…`, `#` starts a comment:
+
+```
+bretteins	Pred 1|Pread 1|Bred 1
+ChessAnimator	Chess Animator
+```
+
+Variants match case-insensitively as whole words, with any spaces or hyphens between their
+parts ("Pred 1" also hits "PRED-1"); longer variants win. The file is re-read when it changes,
+no restart needed.
+
 ## Keeping recordings and transcribing files
 
 Set `"save_recordings": true` in `~/.config/dictate/config.json` to keep every take as
