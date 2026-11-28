@@ -1,0 +1,22 @@
+# nix.dictate word list — copy to ~/.config/dictate/words.tsv and make it yours:
+#   cp words.example.tsv ~/.config/dictate/words.tsv
+#
+# One rule per line:   right <TAB> heard variant 1|heard variant 2|...
+# - case does not matter, spaces/hyphens between the parts do not matter
+#   ("Pred 1" also matches "PRED-1" and "Pred1")
+# - whole words only ("Predigt" is never touched by "Pred")
+# - the longest variant wins; a spot that already reads right is left alone
+# - the file is re-read when it changes, no restart needed
+#
+# Where do variants come from? Every take is saved with its transcript
+# (~/.local/share/dictate/recordings or your recordings_dir). Copy what the model
+# heard into the right column, the spelling you want into the left one.
+# Watch out for real words: "Brett 1" is a chess board, so only "Brett 1 App" is
+# turned into the product name below.
+
+.gitignore	git ignore|GitIg|Git Ig
+Claude Code	Cloud Code|Clod Code
+GitHub	Git Hub|Kit Hub
+PyQt6	Pie Qt 6|PyQt 6
+bretteins	Pred 1|Pread 1|Bred 1
+bretteins-App	Pred 1 App|Brett eins App|Brett 1 App

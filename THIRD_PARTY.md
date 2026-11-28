@@ -1,0 +1,41 @@
+# Third-party software and models
+
+nix.dictate itself is MIT (see [LICENSE](LICENSE)). It does not bundle any of the parts below;
+they are installed by `install.sh` / `pip` or downloaded on demand, and each keeps its own license.
+Licenses as reported by the installed packages' metadata (28.11.2026).
+
+## Origin
+
+| Project | License | Note |
+|---|---|---|
+| [winidi/dictate](https://github.com/winidi/dictate) | MIT | The original tool; nix.dictate continues it with its full history. |
+
+## Python packages
+
+| Package | License |
+|---|---|
+| [PyQt6](https://www.riverbankcomputing.com/software/pyqt/) | GPL-3.0-only (or commercial) |
+| [pynput](https://github.com/moses-palmer/pynput) | LGPL-3.0 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 |
+| [requests](https://github.com/psf/requests) | Apache-2.0 |
+| [huggingface_hub](https://github.com/huggingface/huggingface_hub) | Apache-2.0 |
+| [sounddevice](https://github.com/spatialaudio/python-sounddevice) | MIT |
+| [soundfile](https://github.com/bastibe/python-soundfile) | BSD-3-Clause |
+| [evdev](https://github.com/gvalkov/python-evdev) | BSD-3-Clause |
+| [numpy](https://numpy.org) | BSD-3-Clause (and bundled permissive licenses) |
+
+**PyQt6 is GPLv3.** Distributing nix.dictate as source, with PyQt6 installed separately via pip,
+is fine under MIT. Anyone who ships a bundle that *contains* PyQt6 (AppImage, Flatpak, installer)
+has to meet the GPLv3 for that bundle, or use a commercial PyQt licence.
+
+## Speech model (downloaded on demand, not in this repo)
+
+| Model | License | Attribution |
+|---|---|---|
+| [flozen1981/parakeet-primeline-onnx](https://huggingface.co/flozen1981/parakeet-primeline-onnx) | CC-BY-4.0 | German fine-tune by primeline |
+| [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | CC-BY-4.0 | Base model by NVIDIA |
+
+## External programs (called, not shipped)
+
+`ydotool`, `xdotool`, `ffmpeg`, `notify-send` are run as separate programs if present on the
+system; they are not part of this repository and keep their own licenses.

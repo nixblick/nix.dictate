@@ -1,8 +1,26 @@
-# Dictate
+# nix.dictate
 
-Voice dictation to keyboard on Linux — cloud (Groq / OpenAI) or fully offline (Parakeet, German, CPU).
+Voice dictation to keyboard on Linux — cloud (Groq / OpenAI) or fully offline (Parakeet, German, CPU) —
+tuned for German speakers who dictate technical text: your own word list, every take kept as audio,
+and a file transcriber for interviews and meetings.
 
-Hold a hotkey, speak, release — the transcribed text is typed wherever your cursor is. Works in any application (X11 and native Wayland alike), including editors, terminals, browsers, chat windows.
+Tap a hotkey, speak, tap again — the transcribed text is typed wherever your cursor is. Works in any application (X11 and native Wayland alike), including editors, terminals, browsers, chat windows.
+
+> **Based on [winidi/dictate](https://github.com/winidi/dictate)** (MIT), with its full commit
+> history. nix.dictate is developed further by André ([nixblick](https://github.com/nixblick) /
+> [creaVisions](https://www.creavisions.de)) together with [Claude Code](https://claude.com/claude-code).
+> Thanks to winidi for the original tool.
+
+## What nix.dictate adds
+
+- **German keyboards**: on Wayland, `ydotool` types US scancodes; nix.dictate maps every character
+  to the key it sits on with QWERTZ, so umlauts, ß, `z`/`y` and punctuation come out right.
+- **Your own word list** (`~/.config/dictate/words.tsv`): fixes names the model mishears
+  ("Pred 1" → "bretteins", "git Ignore" → ".gitignore"). Kept out of the repo; see
+  [Word list](#word-list-names-the-model-mishears) and [`words.example.tsv`](words.example.tsv).
+- **Every take kept** as MP3 / FLAC / WAV with its transcript next to it, to replay or to run a
+  second engine (e.g. Whisper) over it.
+- **`transcribe_file.py`**: offline transcription of long recordings into `[hh:mm:ss] text` lines.
 
 ## Features
 
@@ -29,8 +47,8 @@ Hold a hotkey, speak, release — the transcribed text is typed wherever your cu
 ## Install
 
 ```bash
-git clone https://github.com/winidi/dictate.git
-cd dictate
+git clone https://github.com/nixblick/nix.dictate.git
+cd nix.dictate
 ./install.sh
 ```
 
@@ -73,7 +91,14 @@ Attribution (CC-BY-4.0): [primeline](https://huggingface.co/flozen1981/parakeet-
 ## Word list (names the model mishears)
 
 `~/.config/dictate/words.tsv` fixes names after transcription, for every take and for
-`transcribe_file.py`. One rule per line, `right<TAB>heard 1|heard 2|…`, `#` starts a comment:
+`transcribe_file.py`. Start from the example and grow it with what the model gets wrong for you:
+
+```bash
+cp words.example.tsv ~/.config/dictate/words.tsv
+```
+
+Your list stays outside the repo (and `words.tsv` is in `.gitignore`, in case you keep a copy
+here). One rule per line, `right<TAB>heard 1|heard 2|…`, `#` starts a comment:
 
 ```
 bretteins	Pred 1|Pread 1|Bred 1
@@ -169,6 +194,15 @@ The CLI variant only works on X11 for the reasons described above. Use `gui.py` 
 
 For `provider`, valid values are `"groq"`, `"openai"`, or `"parakeet_local"`.
 
+## Secrets
+
+API keys for the cloud providers live only in `~/.config/dictate/config.json` (mode 600), never in
+this repo. The offline provider needs none. Nothing else is needed so far.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). The original code is © winidi, the nix.dictate changes are
+© nixblick / creaVisions; both under the same MIT terms.
+
+Third-party parts keep their own licenses — see [THIRD_PARTY.md](THIRD_PARTY.md) (PyQt6 is GPLv3,
+the Parakeet model CC-BY-4.0).
