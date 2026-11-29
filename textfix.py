@@ -101,6 +101,14 @@ def _inside_right(text, start, end, right):
     return None
 
 
+def _sentence_start(text, i):
+    """True if position i starts a sentence: text start, or after . ! ? : and spaces."""
+    j = i - 1
+    while j >= 0 and text[j].isspace():
+        j -= 1
+    return j < 0 or text[j] in ".!?:"
+
+
 def apply_wordlist(text):
     """Replace misheard names with their right spelling, each spot at most once."""
     if not text:
@@ -113,6 +121,15 @@ def apply_wordlist(text):
     def repl(m):
         right = rights[int(m.lastgroup[1:])]
         inside = _inside_right(m.string, m.start(), m.end(), right)
-        return right if inside is None else inside
+        if inside is not None:
+            return inside
+        # "heißt\theisst" must not turn "Heisst" at a sentence start into "heißt". Only
+        # there, and only for a real spelling fix: "Hinyas" -> "hinjas" stays lower case
+        # mid-sentence, and a pure case fix ("Hinjas" -> "hinjas") wins everywhere.
+        found = m.group(0)
+        if (right[:1].islower() and found[:1].isupper() and found.lower() != right.lower()
+                and _sentence_start(m.string, m.start())):
+            return right[0].upper() + right[1:]
+        return right
 
     return rx.sub(repl, text)

@@ -3,6 +3,13 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.6.1] — 2026-11-29
+
+### Fixed
+- Word list: a rule whose right spelling starts lower case keeps the capital at a sentence start
+  ("heißt\theisst" turns "Heisst das?" into "Heißt das?", not "heißt das?"). Only real spelling
+  fixes at a sentence start; a pure case fix ("Hinjas" -> "hinjas") still wins everywhere.
+
 ## [0.6.0] — 2026-11-28
 
 ### Changed

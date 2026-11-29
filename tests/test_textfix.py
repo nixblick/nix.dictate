@@ -19,6 +19,7 @@ LONG\txyzw App
 Claude Code\tCloud Code
 nixblick Analytics\tNixblick Analytics|Nix Blick Analytics
 hinjas\tHinyas|Hinjas
+heißt\theisst
 """
 
 
@@ -38,6 +39,11 @@ class WordList(unittest.TestCase):
 
     def fix(self, s):
         return textfix.apply_wordlist(s)
+
+    def test_lowercase_right_keeps_capital_at_sentence_start(self):
+        self.assertEqual(self.fix("Heisst das, es heisst so? Heisst es."), "Heißt das, es heißt so? Heißt es.")
+        self.assertEqual(self.fix("[00:00:05] André: Heisst"), "[00:00:05] André: Heißt")
+        self.assertEqual(self.fix("es Heisst"), "es heißt")  # mid-sentence: the rule's spelling
 
     def test_basic_and_hyphens(self):
         self.assertEqual(self.fix("er testet die Pread-1-App"), "er testet die bretteins-App")
