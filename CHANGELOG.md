@@ -3,6 +3,19 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.10.0] — 2026-11-29
+
+### Added
+- **Appearance** in Settings: *Classic* (as before, pixel for pixel) or *Modern*. Modern has a
+  round status dot with an icon, the recording time large on the right, a segmented level meter,
+  icon buttons in the header (names as tooltips), cards for the last take and the history, and
+  "2× tap = Enter" in the info line (toggle mode). Light or dark follows the desktop. The Settings
+  dialog and the other dialogs get the same look. Everything lives in the new `theme.py`;
+  gui.py only has hooks, so merges from upstream stay small. Config key `theme`, default
+  `classic`.
+- Tray icon shows the state with a coloured dot: red while recording, amber while transcribing,
+  red with "!" after an error (both looks).
+
 ## [0.9.0] — 2026-11-29
 
 ### Added

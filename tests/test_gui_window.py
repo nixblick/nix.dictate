@@ -185,6 +185,47 @@ class Window(unittest.TestCase):
             self.gui.threading.Thread = _Thread
         self.assertEqual(typed, ["Los", "Weiter "])
 
+    def test_modern_look_and_back_to_classic(self):
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
+        style_before = app.style().name()
+        classic = {k: getattr(self.w, k).styleSheet() for k in ("info_label", "last", "history", "title_label")}
+        self.w.cfg["theme"] = "modern"
+        self.w.apply_theme()
+        try:
+            import theme
+            self.assertEqual(theme._active, "modern")
+            self.assertTrue(app.styleSheet())
+            self.assertFalse(self.w.status_dot.isHidden())
+            self.assertIn("double tap", self.w.info_label.text())
+            # recording: the time sits in its own label, the clipping warning still shows
+            self.w.recorder.level = lambda: 32767
+            self.w.set_status("recording", "Recording...")
+            self.w._rec_started = time.monotonic() - 65
+            self.w._rec_tick()
+            self.assertEqual(self.w.time_label.text(), "1:05")
+            self.assertFalse(self.w.time_label.isHidden())
+            self.assertIn("too loud", self.w.hint_label.text())
+            self.assertIn(self.gui.CLIP_COLOR, self.w.level_bar.styleSheet())
+            self.w.set_status("ready", "Ready")
+            self.assertTrue(self.w.time_label.isHidden())
+        finally:
+            self.w.cfg["theme"] = "classic"
+            self.w.apply_theme()
+        self.assertEqual(app.style().name(), style_before)
+        self.assertEqual(app.styleSheet(), "")
+        self.assertTrue(self.w.status_dot.isHidden())
+        self.assertNotIn("double tap", self.w.info_label.text())
+        self.assertEqual({k: getattr(self.w, k).styleSheet() for k in classic}, classic)
+        self.assertEqual(self.w.settings_btn.text(), "Settings")
+
+    def test_tray_icon_has_a_dot_per_state(self):
+        icons = {s: self.gui.make_tray_icon(s) for s in ("ready", "recording", "transcribing", "error")}
+        self.assertIs(self.gui.make_tray_icon("ready"), icons["ready"])
+        keys = {s: i.pixmap(64, 64).toImage() for s, i in icons.items()}
+        self.assertNotEqual(keys["ready"], keys["recording"])
+        self.assertNotEqual(keys["recording"], keys["transcribing"])
+
 
 import threading as _threading  # noqa: E402
 _Thread = _threading.Thread

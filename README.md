@@ -91,6 +91,7 @@ Default hotkey is **F9**. Hold it, speak, release. The transcription is typed at
 In **Settings** you can change:
 
 - **Language** — the interface in English or German (*Deutsch*); the default follows the system language. Switching applies at once
+- **Appearance** — *Classic* (the look Dictate always had) or *Modern* (cards, a round status dot, icon buttons, follows the light or dark desktop). Switching applies at once
 - **Provider** — Groq, OpenAI, or Local (Parakeet DE)
 - **Mode** — push-to-talk (hold) or toggle (tap to start / tap to stop). In toggle mode a **double tap** stops and sends: the text is typed, then Enter is pressed (handy for chat prompts and terminals). The second tap may come up to 400 ms after the first; `"double_tap_ms"` in `config.json` changes that, `0` switches it off
 - **Hotkey** — F1–F12, modifier keys (Ctrl / Alt / Shift / Super), or one of the Logitech-style mouse side buttons (`MOUSE BACK`, `MOUSE FORWARD`, `MOUSE SIDE`, `MOUSE EXTRA`, `MOUSE TASK`). On Linux the mouse buttons need the evdev backend (i.e. `input`-group setup complete). On Windows the two thumb buttons arrive as `MOUSE BACK` / `MOUSE FORWARD` (`MOUSE SIDE` / `MOUSE EXTRA` are the same two buttons under their Linux names); `MOUSE TASK` is Linux-only. Avoid the Super / Windows key on Windows: releasing it opens the Start menu.

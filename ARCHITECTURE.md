@@ -1,6 +1,6 @@
 # Architecture — nix.dictate
 
-> Stand: 28.11.2026
+> Stand: 29.11.2026
 
 ## Overview
 
@@ -23,6 +23,7 @@ whole audio files.
 gui.py              tray app: hotkey -> Recorder -> worker thread -> save -> transcribe -> word list -> type
 core.py             config, Recorder, providers, type_text (QWERTZ mapping), word list, saving takes
 local_stt.py        Parakeet via sherpa-onnx; long audio split at pauses (encoder limit ~400 s)
+theme.py            appearance: classic (unchanged) or modern (Fusion, palette, scoped QSS, icons, status dot)
 evdev_listener.py   global hotkeys from /dev/input (Wayland), skips ydotool's own device
 transcribe_file.py  file -> ffmpeg -> Parakeet -> "[hh:mm:ss] text" lines
 dictate.py          CLI variant
@@ -40,5 +41,6 @@ first use of the local provider. No server, no deployment.
 ## Status
 
 Used daily by the maintainer (German, Wayland/GNOME, offline provider). Upstream
-winidi/dictate is tracked as remote `upstream`; its newer commits (pie menu, German UI, Windows kit)
-are not merged yet.
+winidi/dictate is tracked as remote `upstream` and merged up to its latest commit. The modern look
+lives in `theme.py`; gui.py only has hooks (object references, `apply_theme()`, a branch in
+`set_status`), so upstream merges stay small.

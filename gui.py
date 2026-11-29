@@ -31,6 +31,7 @@ import core
 import i18n
 import pie
 import polish
+import theme
 from i18n import tr
 
 APP_NAME = "nix.dictate"
@@ -178,6 +179,14 @@ class SettingsDialog(QDialog):
         i = self.lang_box.findData(self.cfg.get("ui_language", "auto"))
         self.lang_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Language:"), self.lang_box)
+
+        # --- Appearance (theme.py) ---
+        self.theme_box = QComboBox()
+        self.theme_box.addItem(tr("Classic"), "classic")
+        self.theme_box.addItem(tr("Modern"), "modern")
+        i = self.theme_box.findData(self.cfg.get("theme", "classic"))
+        self.theme_box.setCurrentIndex(max(i, 0))
+        self.form.addRow(tr("Appearance:"), self.theme_box)
 
         # --- Provider selector ---
         self.provider_box = QComboBox()
@@ -753,6 +762,7 @@ class SettingsDialog(QDialog):
             "api_key":               self._keys.get("groq", ""),
             "openai_api_key":        self._keys.get("openai", ""),
             "mode":                  self.mode_box.currentData(),
+            "theme":                 self.theme_box.currentData(),
             "key":                   self.key_box.currentData(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
@@ -777,10 +787,33 @@ def _windows_taskbar_is_dark():
         return True
 
 
-def make_tray_icon():
-    if core.IS_WINDOWS and _windows_taskbar_is_dark():
-        return make_mic_icon("#f0f0f0")
-    return make_mic_icon()
+TRAY_BADGES = {"recording": "#d92d20", "transcribing": "#e9a100", "error": "#d92d20"}
+_tray_icons = {}
+
+
+def make_tray_icon(state="ready"):
+    """The microphone; while recording, transcribing or after an error with a coloured dot."""
+    if state not in _tray_icons:
+        color = "#f0f0f0" if core.IS_WINDOWS and _windows_taskbar_is_dark() else "#2b2b2b"
+        badge = TRAY_BADGES.get(state)
+        if badge is None:
+            _tray_icons[state] = make_mic_icon(color)
+        else:
+            pix = QPixmap(64, 64)
+            pix.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            _paint_mic(p, color)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(badge))
+            p.drawEllipse(38, 36, 26, 26)
+            if state == "error":
+                p.setBrush(QColor("#ffffff"))
+                p.drawRoundedRect(49, 41, 4, 11, 2, 2)
+                p.drawEllipse(49, 54, 4, 4)
+            p.end()
+            _tray_icons[state] = QIcon(pix)
+    return _tray_icons[state]
 
 
 def make_mic_icon(color="#2b2b2b", size=64):
@@ -1117,12 +1150,17 @@ class MainWindow(QMainWindow):
         self._muted = muted
 
         header = QHBoxLayout()
-        title = QLabel(APP_NAME)
+        self.logo_label = QLabel()  # modern look only
+        self.logo_label.setFixedSize(32, 32)
+        self.logo_label.hide()
+        header.addWidget(self.logo_label)
+        self.title_label = title = QLabel(APP_NAME)
         title.setStyleSheet("font-size: 20px; font-weight: 600;")
         header.addWidget(title)
         ver = app_version()
+        self.ver_label = None
         if ver:
-            ver_label = QLabel(ver)
+            self.ver_label = ver_label = QLabel(ver)
             ver_label.setStyleSheet(f"color: {muted}; padding-top: 5px;")
             header.addWidget(ver_label)
         header.addStretch()
@@ -1147,12 +1185,27 @@ class MainWindow(QMainWindow):
         card = QVBoxLayout(self.status_card)
         card.setContentsMargins(16, 18, 16, 16)
         card.setSpacing(6)
+        # One row: status dot and time (modern look only, hidden in classic) around the texts.
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        self.status_dot = QLabel()
+        self.status_dot.setFixedSize(56, 56)
+        self.status_dot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_dot.hide()
+        top.addWidget(self.status_dot)
+        self.status_texts = QVBoxLayout()
+        self.status_texts.setSpacing(6)
         self.status_label = QLabel(tr("Ready"))
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        card.addWidget(self.status_label)
+        self.status_texts.addWidget(self.status_label)
         self.hint_label = QLabel()
         self.hint_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        card.addWidget(self.hint_label)
+        self.status_texts.addWidget(self.hint_label)
+        top.addLayout(self.status_texts, 1)
+        self.time_label = QLabel()
+        self.time_label.hide()
+        top.addWidget(self.time_label)
+        card.addLayout(top)
         self.level_bar = QProgressBar()
         self.level_bar.setRange(0, 100)
         self.level_bar.setTextVisible(False)
@@ -1252,7 +1305,8 @@ class MainWindow(QMainWindow):
                 # hops onto the GUI thread.
                 core.set_notifier(lambda m, u, t: self.bridge.notify.emit(m, u, t))
 
-        self.set_status("ready", tr("Ready"))
+        self._theme = "classic"
+        self.apply_theme()
         self.update_info()
         self.start_listener()
         self._preload_local_if_needed()
@@ -1330,6 +1384,8 @@ class MainWindow(QMainWindow):
         thr = float(cfg.get("threshold", 0.0))
         if thr > 0:
             parts.append(tr("min hold {thr}s", thr=f"{thr:.1f}"))
+        if self._theme == "modern" and self._double_tap_on():
+            parts.append(tr("double tap: Enter"))
         self.info_label.setText("  ·  ".join(parts))
         self.info_label.setToolTip(tr("Model: {model}", model=cfg.get("model", "")))
         if not self.recording_active and getattr(self, "_state", "ready") == "ready":
@@ -1346,6 +1402,21 @@ class MainWindow(QMainWindow):
         self.history_label.setText(tr("Earlier in this session:"))
         if self.history.count() == 1 and self.history.item(0).data(Qt.ItemDataRole.UserRole) is None:
             self._history_placeholder()
+        theme.style_buttons(self, getattr(self, "_theme", "classic"), self._dark, {
+            "file_btn": tr("File..."), "words_btn": tr("Word list"),
+            "recs_btn": tr("Recordings"), "settings_btn": tr("Settings")})
+
+    def apply_theme(self):
+        """Set the look from cfg["theme"] (theme.py) and redraw what depends on it."""
+        self._theme = theme.apply(QApplication.instance(), self.cfg.get("theme", "classic"))
+        self._dark = QApplication.palette().window().color().lightness() < 128
+        theme.style_main(self, self._theme, self._dark)
+        self._retranslate_main()
+        self.set_status(getattr(self, "_state", "ready"), self.status_label.text())
+        self.update_info()
+
+    def _double_tap_on(self):
+        return self.cfg.get("mode") != "ptt" and float(self.cfg.get("double_tap_ms", 400) or 0) > 0
 
     def _history_placeholder(self):
         self.history.clear()
@@ -1398,7 +1469,11 @@ class MainWindow(QMainWindow):
         key = key_name(self.cfg.get("key"))
         stop = tr("release {key} to stop", key=key) if self.cfg.get("mode") == "ptt" \
             else tr("tap {key} to stop", key=key)
-        self.hint_label.setText(f"{secs // 60}:{secs % 60:02d}  ·  {stop}")
+        if self._theme == "modern":
+            self.time_label.setText(f"{secs // 60}:{secs % 60:02d}")
+            self.hint_label.setText(stop)
+        else:
+            self.hint_label.setText(f"{secs // 60}:{secs % 60:02d}  ·  {stop}")
         lvl = self.recorder.level()
         # Square-root scale: quiet speech (~1000) still moves the bar visibly.
         self.level_bar.setValue(min(100, int(100 * (lvl / 20000) ** 0.5)))
@@ -1520,11 +1595,14 @@ class MainWindow(QMainWindow):
         dlg.tabs.setCurrentIndex(tab)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             old_lang = i18n.language()
+            old_theme = self.cfg.get("theme", "classic")
             self.cfg.update(dlg.values())
             core.save_config(self.cfg)
             i18n.set_language(self.cfg.get("ui_language", "auto"))
             if i18n.language() != old_lang:
                 self.retranslate()
+            if self.cfg.get("theme", "classic") != old_theme:
+                self.apply_theme()
             self.restart_listener()
             self.update_info()
             self._preload_local_if_needed()
@@ -1822,6 +1900,9 @@ class MainWindow(QMainWindow):
         threading.Thread(target=core.notify, args=(msg[:200], "critical", 5000), daemon=True).start()
 
     def _style_level_bar(self, color):
+        if self._theme == "modern":
+            self.level_bar.setStyleSheet(theme.level_bar_qss(color, getattr(self, "_state", "ready"), self._dark))
+            return
         self.level_bar.setStyleSheet(
             f"QProgressBar {{ background: rgba(127,127,127,0.18); border: none; border-radius: 3px; }}"
             f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}"
@@ -1830,11 +1911,15 @@ class MainWindow(QMainWindow):
     def set_status(self, state, msg):
         styles = STATUS_STYLES_DARK if self._dark else STATUS_STYLES
         bg, fg = styles.get(state, styles["ready"])
+        changed = state != getattr(self, "_state", None)
         self._state = state
         self.status_label.setText(msg)
-        self.status_label.setStyleSheet(f"font-size: 24px; font-weight: 500; color: {fg}; background: transparent;")
-        self.hint_label.setStyleSheet(f"color: {fg}; background: transparent;")
-        self.status_card.setStyleSheet(f"QFrame#statusCard {{ background: {bg}; border-radius: 12px; }}")
+        if self._theme == "modern":
+            fg = theme.style_status(self, state, self._dark)
+        else:
+            self.status_label.setStyleSheet(f"font-size: 24px; font-weight: 500; color: {fg}; background: transparent;")
+            self.hint_label.setStyleSheet(f"color: {fg}; background: transparent;")
+            self.status_card.setStyleSheet(f"QFrame#statusCard {{ background: {bg}; border-radius: 12px; }}")
         self._level_fg = fg
         self._clip_shown = False
         self._style_level_bar(fg)
@@ -1856,6 +1941,8 @@ class MainWindow(QMainWindow):
             self._set_hint(state)
         if self.tray:
             self.tray.setToolTip(f"{APP_NAME} — {msg}")
+            if changed:
+                self.tray.setIcon(make_tray_icon(state))
 
     def on_tray(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:

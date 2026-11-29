@@ -137,6 +137,7 @@ DEFAULT_CONFIG = {
     "threshold":             2.0,   # seconds; a shorter hold is discarded
     "local_stt_num_threads": 4,    # sherpa-onnx CPU thread count for parakeet_local
     "ui_language":           "auto",   # auto (system) | en | de
+    "theme":                 "classic",  # classic | modern (theme.py)
     "yorik_url":             "http://127.0.0.1:8000",  # Yorik base URL (provider "yorik")
     "yorik_token":           "",   # personal API token from Yorik Settings → API tokens
     "save_recordings":       False,  # keep every take as audio + transcript for replay / a second pass
