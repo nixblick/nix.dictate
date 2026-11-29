@@ -3,7 +3,8 @@
 
 Reads the saved transcripts (*.parakeet.txt and other *.txt next to recordings), applies the
 current word list, and lists the words that neither the German nor the English dictionary knows,
-most frequent first, each with one short example. Those are the names and terms the model
+most frequent first, each with one short example. Words in Swiss spelling ("heisst",
+"Grossteil") get their ß form and a ready line for words.tsv. Those are the names and terms the model
 mishears for you; add the good ones to words.tsv (tray menu "Edit word list").
 
 Words you have checked and want to keep as they are go into words-ok.txt in the config folder
@@ -106,6 +107,38 @@ def candidates(texts, known, unknown_in):
     return sorted(rows, key=lambda r: (-r[0], r[1].lower()))
 
 
+def eszett_fixes(words, unknown_in):
+    """{word: right} for words written with "ss" where the dictionary only knows the ß form
+    ("heisst" -> "heißt", "Grossteil" -> "Großteil"). The recognizer often writes Swiss
+    spelling. unknown_in: function(set_of_words) -> the ones the German dictionary rejects."""
+    tries = {}
+    for w in words:
+        if "ss" not in w:
+            continue
+        i = w.find("ss")
+        while i != -1:
+            tries.setdefault(w, []).append(w[:i] + "ß" + w[i + 2:])
+            i = w.find("ss", i + 1)
+    if not tries:
+        return {}
+    unknown = unknown_in({v for vs in tries.values() for v in vs})
+    fixes = {}
+    for w, vs in tries.items():
+        good = [v for v in vs if v not in unknown]
+        if len(good) == 1:  # two possible spots and both fine: let a human decide
+            fixes[w] = good[0]
+    return fixes
+
+
+def paste_lines(fixes):
+    """words.tsv lines, one per word ignoring case; the lower-case form wins, since the
+    word list keeps a capital at a sentence start by itself."""
+    by_key = {}
+    for w, right in sorted(fixes.items(), key=lambda kv: kv[0].lower() != kv[0]):
+        by_key.setdefault(w.lower(), (w, right))
+    return [f"{right}\t{w}" for w, right in sorted(by_key.values(), key=lambda p: p[1].lower())]
+
+
 def main():
     if hasattr(signal, "SIGPIPE"):  # `... | head` ends quietly instead of a traceback
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
@@ -142,10 +175,17 @@ def main():
         return de_unknown if en_unknown is None else de_unknown & en_unknown
 
     rows = [r for r in candidates(texts, known_words(), unknown_in) if r[0] >= a.min]
+    fixes = eszett_fixes({w for _, w, _ in rows}, lambda ws: aspell_unknown(sorted(ws), "de") or set())
     shown = rows if a.top == 0 else rows[: a.top]
     print(f"{len(files)} transcripts, {len(rows)} unknown words" + (f", top {len(shown)}" if len(shown) < len(rows) else ""))
+    width = max((len(fixes[w]) + 4 for _, w, _ in shown if w in fixes), default=0)
     for n, w, ex in shown:
-        print(f"{n:4}  {w:<22} {ex}")
+        hint = f"-> {fixes[w]} " if w in fixes else ""
+        print(f"{n:4}  {w:<22} {hint:<{width}}{ex}")
+    if fixes:
+        print(f"\n{len(fixes)} words in Swiss spelling (ss for ß); ready for words.tsv:")
+        for line in paste_lines(fixes):
+            print("  " + line.replace("\t", "<TAB>"))
     if rows:
         print(f"\nAdd mishearings to {textfix.WORDLIST_PATH} as  right<TAB>{shown[0][1]}")
         print(f"Keep correct words quiet with:  {Path(sys.argv[0]).name} --ok WORD ...")

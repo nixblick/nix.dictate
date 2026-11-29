@@ -3,6 +3,13 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.7.0] — 2026-11-29
+
+### Added
+- `wordlist_candidates.py` spots words in Swiss spelling ("heisst", "Grossteil": ss where the
+  German dictionary only knows ß), shows the ß form next to them and prints ready `words.tsv`
+  lines, lower case first. Only when exactly one ss->ß change gives a known word.
+
 ## [0.6.1] — 2026-11-29
 
 ### Fixed

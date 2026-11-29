@@ -135,6 +135,8 @@ Claude Code	Cloud Code
 - Above ~1,000 variants every take gets slower; the log warns.
 - A spot that differs only in case is set to the right spelling ("Nixblick Analytics" ->
   "nixblick Analytics"), without doubling anything.
+- A right spelling in lower case keeps the capital at a sentence start (`heißt<TAB>heisst`
+  turns "Heisst das?" into "Heißt das?").
 
 **Finding candidates.** `wordlist_candidates.py` reads your saved transcripts, applies the list
 and prints the words neither the German nor the English dictionary knows, most frequent first,
@@ -148,6 +150,9 @@ each with a short example — usually exactly the names the model mishears for y
 
 It uses `aspell` with `aspell-de` and `aspell-en` (no Python dependency) and runs offline.
 Words marked `--ok` go to `words-ok.txt` next to `words.tsv`.
+
+Parakeet often writes German in Swiss spelling ("heisst", "weiss", "Grossteil"). Such words get
+their ß form in the list (`-> heißt`) and, below it, ready lines for `words.tsv`.
 
 ## Keeping recordings and transcribing files
 

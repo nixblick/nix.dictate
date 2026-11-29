@@ -20,5 +20,20 @@ class Candidates(unittest.TestCase):
         self.assertEqual(rows, [])
 
 
+class Eszett(unittest.TestCase):
+    DE_KNOWS = {"heißt", "Großteil", "Masse", "Maße"}
+
+    def unknown(self, ws):
+        return {w for w in ws if w not in self.DE_KNOWS}
+
+    def test_swiss_spelling_gets_the_eszett_form(self):
+        fixes = wc.eszett_fixes({"heisst", "Grossteil", "Prozess", "Logs"}, self.unknown)
+        self.assertEqual(fixes, {"heisst": "heißt", "Grossteil": "Großteil"})
+
+    def test_paste_lines_prefer_lower_case(self):
+        lines = wc.paste_lines({"Heisst": "Heißt", "heisst": "heißt", "Grossteil": "Großteil"})
+        self.assertEqual(lines, ["Großteil\tGrossteil", "heißt\theisst"])
+
+
 if __name__ == "__main__":
     unittest.main()
