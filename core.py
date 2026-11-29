@@ -143,6 +143,7 @@ DEFAULT_CONFIG = {
     "recordings_dir":        "",     # empty = ~/.local/share/dictate/recordings
     "recordings_format":     "mp3",  # mp3 (plays everywhere), flac (lossless) or wav
     "append_space":          True,   # type a space after each take, so consecutive takes don't stick together
+    "double_tap_ms":         400,    # toggle mode: a second tap this soon after the stop presses Enter after the text; 0 = off
     "ydotool_layout":        "auto", # Wayland typing: auto (GNOME detection), de, de-nodeadkeys or us (no mapping)
     # Optional polishing of the transcript through a local Gemma 4 model
     # (see polish.py). Off by default; nothing is downloaded until the user
@@ -468,6 +469,28 @@ def type_text(text, app=""):
             if r.returncode != 0:
                 log.error("%s exited with %s — text not typed", tool, r.returncode)
                 notify(tr("Typing failed ({tool} exit {code})", tool=tool, code=r.returncode), urgency="critical", timeout_ms=5000)
+            return
+        except FileNotFoundError:
+            continue
+
+
+def press_enter():
+    """Press Enter in the focused window (sends a dictated prompt)."""
+    if IS_WINDOWS or IS_MACOS:
+        try:
+            kb = keyboard.Controller()
+            kb.press(keyboard.Key.enter)
+            kb.release(keyboard.Key.enter)
+        except Exception:
+            log.exception("Enter failed")
+        return
+    on_x11 = os.environ.get("XDG_SESSION_TYPE") == "x11"
+    cmds = {"xdotool": ["xdotool", "key", "Return"], "ydotool": ["ydotool", "key", "28:1", "28:0"]}
+    for tool in (["xdotool", "ydotool"] if on_x11 else ["ydotool", "xdotool"]):
+        try:
+            r = subprocess.run(cmds[tool], check=False, stderr=subprocess.DEVNULL)
+            if r.returncode != 0:
+                log.error("%s exited with %s — Enter not pressed", tool, r.returncode)
             return
         except FileNotFoundError:
             continue

@@ -113,6 +113,90 @@ class Window(unittest.TestCase):
             self.w.on_transcribed(f"take {i}")
         self.assertEqual(self.w.history.count(), self.gui.HISTORY_SIZE)
 
+    def _tap(self, at):
+        self.w.press_time = at
+        self.w.key_held = False
+        orig = self.gui.time.monotonic
+        self.gui.time.monotonic = lambda: at
+        try:
+            self.w.on_press()
+            self.w.on_release()
+        finally:
+            self.gui.time.monotonic = orig
+
+    def _fake_takes(self):
+        started, stopped = [], []
+        self.w.start_recording = lambda: started.append(1) or True
+        self.w.stop_and_transcribe = lambda mode=None: stopped.append(self.gui.SendFlag()) or stopped[-1]
+        return started, stopped
+
+    def test_double_tap_marks_the_take_for_enter(self):
+        started, stopped = self._fake_takes()
+        self._tap(100.0)          # start
+        self._tap(105.0)          # stop
+        self._tap(105.3)          # second tap: Enter, no new take
+        self.assertEqual(len(started), 1)
+        self.assertTrue(stopped[0].enter)
+        self.assertFalse(self.w.recording_active)
+        self._tap(108.0)          # a later tap starts the next take
+        self.assertEqual(len(started), 2)
+
+    def test_slow_second_tap_starts_a_new_take(self):
+        started, stopped = self._fake_takes()
+        self._tap(100.0)
+        self._tap(105.0)
+        self._tap(105.9)
+        self.assertEqual(len(started), 2)
+        self.assertFalse(stopped[0].enter)
+
+    def test_enter_goes_after_the_text_without_trailing_space(self):
+        events = []
+        core, gui = self.core, self.gui
+        old = core.type_text, core.press_enter, gui.ENTER_PAUSE
+        core.type_text = lambda text, app="": events.append(("type", text))
+        core.press_enter = lambda: events.append(("enter",))
+        gui.ENTER_PAUSE = 0
+        try:
+            flag = gui.SendFlag()
+            self.assertFalse(flag.request())          # asked for while still transcribing
+            gui.type_take("Hallo", "", flag)
+            self.assertEqual(events, [("type", "Hallo"), ("enter",)])
+            events.clear()
+            gui.type_take("Ohne", "", gui.SendFlag())
+            self.assertEqual(events, [("type", "Ohne")])
+            late = gui.SendFlag()
+            gui.type_take("Kurz", "", late)
+            self.assertTrue(late.request())           # text already typed: Enter goes at once
+        finally:
+            core.type_text, core.press_enter, gui.ENTER_PAUSE = old
+
+    def test_no_trailing_space_when_sent(self):
+        typed = []
+        old = self.gui.type_take
+        self.gui.type_take = lambda text, app, flag: typed.append(text)
+        self.gui.threading.Thread = _Inline
+        try:
+            flag = self.gui.SendFlag()
+            flag.request()
+            self.w.on_transcribed("Los", "", "", flag)
+            self.w.on_transcribed("Weiter", "", "", self.gui.SendFlag())
+        finally:
+            self.gui.type_take = old
+            self.gui.threading.Thread = _Thread
+        self.assertEqual(typed, ["Los", "Weiter "])
+
+
+import threading as _threading  # noqa: E402
+_Thread = _threading.Thread
+
+
+class _Inline:
+    def __init__(self, target, args=(), daemon=None):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
 
 if __name__ == "__main__":
     unittest.main()

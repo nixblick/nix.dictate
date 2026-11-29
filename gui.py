@@ -109,11 +109,45 @@ def _make_listener(on_press, on_release, on_move=None):
     return l
 
 
+class SendFlag:
+    """One take's "press Enter after the text" mark. The second tap of a double tap sets it on the
+    GUI thread while the take is still being transcribed or typed on a worker thread."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.enter = False
+        self.typed = False
+
+    def request(self):
+        """Second tap: returns True if the text is already typed, so Enter must go now."""
+        with self._lock:
+            self.enter = True
+            return self.typed
+
+    def done_typing(self):
+        """Text is typed: returns True if Enter was asked for."""
+        with self._lock:
+            self.typed = True
+            return self.enter
+
+
+ENTER_PAUSE = 0.2  # seconds between the last typed key and Enter, so a terminal takes it as "send"
+
+
+def type_take(text, app, flag):
+    """Type a take on a worker thread, then press Enter if the take was sent by double tap."""
+    core.type_text(text, app)
+    if flag is not None and flag.done_typing():
+        time.sleep(ENTER_PAUSE)
+        core.press_enter()
+        core.log.info("pressed Enter after the take (double tap)")
+
+
 class Bridge(QObject):
     hotkey_press = pyqtSignal()
     hotkey_release = pyqtSignal()
     other_press = pyqtSignal()
-    transcribed = pyqtSignal(str, str, str)   # final text, raw transcript, mode name
+    transcribed = pyqtSignal(str, str, str, object)   # final text, raw transcript, mode name, SendFlag
     polishing = pyqtSignal()
     mode_changed = pyqtSignal(object)         # pie segment index or None
     error = pyqtSignal(str)
@@ -188,7 +222,7 @@ class SettingsDialog(QDialog):
 
         self.mode_box = QComboBox()
         self.mode_box.addItem(tr("Push-to-talk (hold key)"), "ptt")
-        self.mode_box.addItem(tr("Toggle (tap to start, tap to stop)"), "toggle")
+        self.mode_box.addItem(tr("Toggle (tap to start, tap to stop, double tap: stop and Enter)"), "toggle")
         i = self.mode_box.findData(self.cfg.get("mode", "ptt"))
         self.mode_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Mode:"), self.mode_box)
@@ -1064,6 +1098,8 @@ class MainWindow(QMainWindow):
         self.key_held = False
         self.combo = False
         self.recording_active = False
+        self._stopped_at = 0.0      # toggle mode: when the last take was stopped by a tap
+        self._stopped_flag = None   # its SendFlag, for a second tap right after
         self.listener = None
         self._target_keys = set()
         self._last_other = None
@@ -1558,10 +1594,27 @@ class MainWindow(QMainWindow):
                 self._pie_start()
         else:
             if self.recording_active:
-                self.stop_and_transcribe()
+                self._stopped_flag = self.stop_and_transcribe()
+                self._stopped_at = self.press_time
                 self.recording_active = False
+            elif self._double_tap():
+                pass
             elif self.start_recording():
                 self.recording_active = True
+
+    def _double_tap(self):
+        """Second tap right after a stop: send the take with Enter instead of starting a new one."""
+        window = float(self.cfg.get("double_tap_ms", 400) or 0) / 1000
+        flag = self._stopped_flag
+        if not window or flag is None or self.press_time - self._stopped_at > window:
+            return False
+        self._stopped_flag = None
+        core.log.info("double tap: Enter after the take")
+        if flag.request():
+            threading.Thread(target=core.press_enter, daemon=True).start()
+        else:
+            self.set_status("transcribing", tr("Transcribing... (then Enter)"))
+        return True
 
     def on_other_press(self):
         if not self.key_held:
@@ -1675,13 +1728,15 @@ class MainWindow(QMainWindow):
         take = self.recorder.detach()
         # The window that has the focus now is the one that gets the text.
         ctx = polish.active_window() if self.cfg.get("polish_enabled") else ("", "")
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode), daemon=True).start()
+        flag = SendFlag()
+        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, flag), daemon=True).start()
+        return flag
 
     def _discard_take(self):
         take = self.recorder.detach()
         threading.Thread(target=core.Recorder.finish, args=(take,), daemon=True).start()
 
-    def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None):
+    def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, flag=None):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
         # people typically finish the last syllable *after* they release the
         # hotkey. Without this the last word tends to get clipped.
@@ -1729,15 +1784,18 @@ class MainWindow(QMainWindow):
                 core.log.warning("polish skipped after %.1fs: %s", time.monotonic() - t1, e)
                 core.notify(tr("Typed as spoken — polishing skipped: {err}", err=str(e)[:120]), urgency="normal", timeout_ms=4000)
                 text = raw
-        self.bridge.transcribed.emit(text, raw, mode_name)
+        self.bridge.transcribed.emit(text, raw, mode_name, flag)
 
-    def on_transcribed(self, text, raw="", mode_name=""):
+    def on_transcribed(self, text, raw="", mode_name="", flag=None):
         if text:
             # Only Windows chooses by program (paste or keystrokes).
             app = polish.active_window()[0] if core.IS_WINDOWS else ""
             # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
-            typed = text + " " if self.cfg.get("append_space", True) and not text[-1:].isspace() else text
-            threading.Thread(target=core.type_text, args=(typed, app), daemon=True).start()
+            # No trailing space when the take goes out with Enter (asked for before the text came).
+            space = self.cfg.get("append_space", True) and not text[-1:].isspace() \
+                and not (flag is not None and flag.enter)
+            typed = text + " " if space else text
+            threading.Thread(target=type_take, args=(typed, app, flag), daemon=True).start()
             if raw and raw != text:
                 tag = f" [{mode_name}]" if mode_name else ""
                 self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))

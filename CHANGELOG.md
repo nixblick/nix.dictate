@@ -3,6 +3,15 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.9.0] — 2026-11-29
+
+### Added
+- Toggle mode: **double tap** the hotkey to stop and send. The take is typed as usual, then
+  Enter is pressed (after a 0.2 s pause, so a terminal takes it as "send", not as a line in a
+  paste). Tap twice and walk away; no waiting until the text is typed. Window 400 ms after the
+  stopping tap (`double_tap_ms`, 0 = off); no trailing space before the Enter.
+- `core.press_enter()` (ydotool, xdotool or pynput).
+
 ## [0.8.0] — 2026-11-29
 
 ### Added
