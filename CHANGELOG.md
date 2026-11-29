@@ -3,6 +3,19 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.8.0] — 2026-11-29
+
+### Added
+- Tray menu **Word list suggestions…**: the candidates from your transcripts in a table. Tick,
+  type the right spelling, add to `words.tsv`; or keep words as they are (`words-ok.txt`).
+  Swiss spellings come ticked with their ß form filled in.
+- The level meter turns orange with "too loud: turn the microphone down" while the input
+  clips (peak ≥ 32000 of 32767, held 1.5 s), and the log notes a clipped take.
+
+### Changed
+- `wordlist_candidates.py` has `scan()`, `add_rules()` and `mark_ok()` for the app; the
+  command line behaves as before.
+
 ## [0.7.0] — 2026-11-29
 
 ### Added

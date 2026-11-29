@@ -139,6 +139,54 @@ def paste_lines(fixes):
     return [f"{right}\t{w}" for w, right in sorted(by_key.values(), key=lambda p: p[1].lower())]
 
 
+def scan(targets=None, min_count=1):
+    """Read the transcripts and return (number of files, rows, ß fixes).
+
+    rows: [(count, word, example)] most frequent first. Raises RuntimeError with a message
+    for a human when there are no transcripts or aspell (German) is missing."""
+    files = list(transcripts(targets or [recordings_dir()]))
+    if not files:
+        raise RuntimeError("no transcripts found")
+    texts = [textfix.apply_wordlist(f.read_text(encoding="utf-8", errors="replace")) for f in files]
+    if aspell_unknown(["Haus"], "de") is None:
+        raise RuntimeError("aspell with a German dictionary is missing (install aspell-de, aspell-en)")
+
+    def unknown_in(words):
+        if not words:
+            return set()
+        de_unknown = aspell_unknown(sorted(words), "de") or set()
+        en_unknown = aspell_unknown(sorted(de_unknown), "en")
+        return de_unknown if en_unknown is None else de_unknown & en_unknown
+
+    rows = [r for r in candidates(texts, known_words(), unknown_in) if r[0] >= min_count]
+    fixes = eszett_fixes({w for _, w, _ in rows}, lambda ws: aspell_unknown(sorted(ws), "de") or set())
+    return len(files), rows, fixes
+
+
+def add_rules(pairs):
+    """Append (right, heard) pairs to words.tsv, one line each. Returns how many."""
+    pairs = [(r.strip(), h.strip()) for r, h in pairs if r.strip() and h.strip() and r.strip() != h.strip()]
+    if not pairs:
+        return 0
+    path = textfix.ensure_wordlist()
+    text = path.read_text(encoding="utf-8-sig")
+    with open(path, "a", encoding="utf-8") as fh:
+        if text and not text.endswith("\n"):
+            fh.write("\n")
+        fh.writelines(f"{r}\t{h}\n" for r, h in pairs)
+    return len(pairs)
+
+
+def mark_ok(words):
+    """Never suggest these words again (words-ok.txt)."""
+    words = [w.strip() for w in words if w.strip()]
+    if words:
+        paths.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(OK_PATH, "a", encoding="utf-8") as fh:
+            fh.writelines(w + "\n" for w in words)
+    return len(words)
+
+
 def main():
     if hasattr(signal, "SIGPIPE"):  # `... | head` ends quietly instead of a traceback
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
@@ -150,34 +198,16 @@ def main():
     a = ap.parse_args()
 
     if a.ok:
-        paths.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        with open(OK_PATH, "a", encoding="utf-8") as fh:
-            fh.writelines(w + "\n" for w in a.ok)
-        print(f"{len(a.ok)} added to {OK_PATH}")
+        print(f"{mark_ok(a.ok)} added to {OK_PATH}")
         return 0
 
-    files = list(transcripts(a.targets or [recordings_dir()]))
-    if not files:
-        print("no transcripts found", file=sys.stderr)
-        return 1
-    texts = [textfix.apply_wordlist(f.read_text(encoding="utf-8", errors="replace")) for f in files]
-
-    de = aspell_unknown(["Haus"], "de")
-    if de is None:
-        print("aspell with a German dictionary is missing (install aspell-de, aspell-en)", file=sys.stderr)
-        return 2
-
-    def unknown_in(words):
-        if not words:
-            return set()
-        de_unknown = aspell_unknown(sorted(words), "de") or set()
-        en_unknown = aspell_unknown(sorted(de_unknown), "en")
-        return de_unknown if en_unknown is None else de_unknown & en_unknown
-
-    rows = [r for r in candidates(texts, known_words(), unknown_in) if r[0] >= a.min]
-    fixes = eszett_fixes({w for _, w, _ in rows}, lambda ws: aspell_unknown(sorted(ws), "de") or set())
+    try:
+        nfiles, rows, fixes = scan(a.targets, a.min)
+    except RuntimeError as e:
+        print(e, file=sys.stderr)
+        return 1 if "transcripts" in str(e) else 2
     shown = rows if a.top == 0 else rows[: a.top]
-    print(f"{len(files)} transcripts, {len(rows)} unknown words" + (f", top {len(shown)}" if len(shown) < len(rows) else ""))
+    print(f"{nfiles} transcripts, {len(rows)} unknown words" + (f", top {len(shown)}" if len(shown) < len(rows) else ""))
     width = max((len(fixes[w]) + 4 for _, w, _ in shown if w in fixes), default=0)
     for n, w, ex in shown:
         hint = f"-> {fixes[w]} " if w in fixes else ""

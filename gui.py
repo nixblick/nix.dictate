@@ -22,8 +22,8 @@ from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QSpinBox, QSystemTrayIcon, QTabWidget, QTextEdit, QToolButton,
-    QVBoxLayout, QWidget,
+    QPushButton, QSpinBox, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem,
+    QTextEdit, QToolButton, QVBoxLayout, QWidget, QHeaderView,
 )
 from pynput import keyboard, mouse
 
@@ -838,7 +838,10 @@ STATUS_STYLES_DARK = {
     "transcribing": ("#47391a", "#ffe08a"),
     "error":        ("#4a1f22", "#ffb4b4"),
 }
-HISTORY_SIZE = 8  # takes kept in the window's history (memory only, never saved)
+HISTORY_SIZE = 8
+CLIP_PEAK = 32000        # int16 peak this close to the top means the microphone clips
+CLIP_HOLD_S = 1.5        # keep the warning that long, so a short peak is still seen
+CLIP_COLOR = "#f57c00"  # orange: stands out on the red recording card  # takes kept in the window's history (memory only, never saved)
 
 _KEY_NAMES = {"ctrl_r": "Right Ctrl", "ctrl_l": "Left Ctrl", "ctrl": "Ctrl", "alt_r": "AltGr",
               "alt_l": "Left Alt", "alt": "Alt", "shift": "Shift", "super": "Super",
@@ -926,6 +929,108 @@ class FileJobDialog(QDialog):
     def job(self):
         """(path, speakers or None, names)."""
         return self.path, (self.count.value() if self.split.isChecked() else None), self.names.text()
+
+
+class WordCandidatesDialog(QDialog):
+    """Words in your transcripts that no dictionary knows: add the right spelling to the
+    word list, or keep a word as it is so it is not suggested again."""
+    MAX_ROWS = 150
+    COL_CHECK, COL_COUNT, COL_HEARD, COL_RIGHT, COL_EXAMPLE = range(5)
+
+    def __init__(self, parent=None, targets=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Word list suggestions"))
+        self.resize(900, 560)
+        self.added = 0
+        v = QVBoxLayout(self)
+        self.summary = QLabel()
+        self.summary.setWordWrap(True)
+        v.addWidget(self.summary)
+        self.table = QTableWidget(0, 5)
+        self.table.setHorizontalHeaderLabels(["", tr("Count"), tr("Heard"), tr("Right spelling"), tr("Example")])
+        self.table.verticalHeader().setVisible(False)
+        head = self.table.horizontalHeader()
+        for col in (self.COL_CHECK, self.COL_COUNT, self.COL_HEARD, self.COL_RIGHT):
+            head.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
+        head.setSectionResizeMode(self.COL_EXAMPLE, QHeaderView.ResizeMode.Stretch)
+        v.addWidget(self.table, 1)
+        hint = QLabel(tr("Tick a row and type the right spelling, then add it. Words that are fine "
+                         "as they are: tick and keep them, they will not come up again."))
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: #777;")
+        v.addWidget(hint)
+        row = QHBoxLayout()
+        self.add_btn = QPushButton(tr("Add to word list"))
+        self.add_btn.clicked.connect(self.add_checked)
+        self.ok_btn = QPushButton(tr("Keep as is"))
+        self.ok_btn.clicked.connect(self.keep_checked)
+        close = QPushButton(tr("Close"))
+        close.clicked.connect(self.accept)
+        row.addWidget(self.add_btn)
+        row.addWidget(self.ok_btn)
+        row.addStretch(1)
+        row.addWidget(close)
+        v.addLayout(row)
+        self.load(targets)
+
+    def load(self, targets=None):
+        import wordlist_candidates as wc
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            nfiles, rows, fixes = wc.scan(targets)
+        except RuntimeError as e:
+            nfiles, rows, fixes = 0, [], {}
+            self.summary.setText(tr("No suggestions: {why}", why=tr(str(e))))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.table.setRowCount(0)
+        for n, w, ex in rows[: self.MAX_ROWS]:
+            self._add_row(n, w, fixes.get(w, ""), ex)
+        if nfiles:
+            self.summary.setText(tr("{files} transcripts, {words} unknown words. Ticked rows have a "
+                                    "suggested spelling (ß instead of ss).", files=nfiles, words=len(rows)))
+        self.add_btn.setEnabled(self.table.rowCount() > 0)
+        self.ok_btn.setEnabled(self.table.rowCount() > 0)
+
+    def _add_row(self, count, heard, right, example):
+        r = self.table.rowCount()
+        self.table.insertRow(r)
+        check = QTableWidgetItem()
+        check.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+        check.setCheckState(Qt.CheckState.Checked if right else Qt.CheckState.Unchecked)
+        self.table.setItem(r, self.COL_CHECK, check)
+        for col, text in ((self.COL_COUNT, str(count)), (self.COL_HEARD, heard), (self.COL_EXAMPLE, example)):
+            item = QTableWidgetItem(text)
+            item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            self.table.setItem(r, col, item)
+        self.table.setItem(r, self.COL_RIGHT, QTableWidgetItem(right))
+
+    def _checked(self):
+        return [r for r in range(self.table.rowCount())
+                if self.table.item(r, self.COL_CHECK).checkState() == Qt.CheckState.Checked]
+
+    def _text(self, r, col):
+        return self.table.item(r, col).text().strip()
+
+    def add_checked(self):
+        import wordlist_candidates as wc
+        rows = [r for r in self._checked() if self._text(r, self.COL_RIGHT)
+                and self._text(r, self.COL_RIGHT) != self._text(r, self.COL_HEARD)]
+        n = wc.add_rules([(self._text(r, self.COL_RIGHT), self._text(r, self.COL_HEARD)) for r in rows])
+        self.added += n
+        self._drop(rows)
+        self.summary.setText(tr("{n} added to the word list.", n=n))
+
+    def keep_checked(self):
+        import wordlist_candidates as wc
+        rows = self._checked()
+        n = wc.mark_ok([self._text(r, self.COL_HEARD) for r in rows])
+        self._drop(rows)
+        self.summary.setText(tr("{n} kept as they are.", n=n))
+
+    def _drop(self, rows):
+        for r in sorted(rows, reverse=True):
+            self.table.removeRow(r)
 
 
 class MainWindow(QMainWindow):
@@ -1023,6 +1128,10 @@ class MainWindow(QMainWindow):
         card.addWidget(self.level_bar)
         v.addWidget(self.status_card)
         self._rec_started = None
+        self._clip_until = 0.0
+        self._clip_shown = False
+        self._clipped_take = False
+        self._level_fg = ""
         self._rec_timer = QTimer(self)
         self._rec_timer.setInterval(100)
         self._rec_timer.timeout.connect(self._rec_tick)
@@ -1087,10 +1196,13 @@ class MainWindow(QMainWindow):
             a_recs.triggered.connect(self.open_recordings)
             self.a_file = QAction(tr("Transcribe a file..."), self)
             self.a_file.triggered.connect(self.transcribe_file_dialog)
+            self.a_suggest = QAction(tr("Word list suggestions..."), self)
+            self.a_suggest.triggered.connect(self.word_suggestions)
             menu.addAction(a_show)
             menu.addAction(self.a_polish)
             menu.addSeparator()
             menu.addAction(a_words)
+            menu.addAction(self.a_suggest)
             menu.addAction(a_recs)
             menu.addAction(self.a_file)
             menu.addSeparator()
@@ -1254,6 +1366,16 @@ class MainWindow(QMainWindow):
         lvl = self.recorder.level()
         # Square-root scale: quiet speech (~1000) still moves the bar visibly.
         self.level_bar.setValue(min(100, int(100 * (lvl / 20000) ** 0.5)))
+        now = time.monotonic()
+        if lvl >= CLIP_PEAK:
+            self._clip_until = now + CLIP_HOLD_S
+            self._clipped_take = True
+        clipping = now < self._clip_until
+        if clipping != self._clip_shown:
+            self._clip_shown = clipping
+            self._style_level_bar(CLIP_COLOR if clipping else self._level_fg)
+        if clipping:
+            self.hint_label.setText(self.hint_label.text() + "  ·  " + tr("too loud: turn the microphone down"))
 
     def retranslate(self):
         """The UI language changed in Settings: redo the main window's texts.
@@ -1267,6 +1389,7 @@ class MainWindow(QMainWindow):
             self.a_polish.setText(tr("Written text (polish)"))
             self.a_quit.setText(tr("Quit"))
             self.a_file.setText(tr("Transcribe a file..."))
+            self.a_suggest.setText(tr("Word list suggestions..."))
         self.set_status("ready", tr("Ready"))
         self.update_info()
 
@@ -1274,6 +1397,13 @@ class MainWindow(QMainWindow):
         """Open words.tsv in the default editor; create it from the example on first use."""
         path = core.ensure_wordlist()
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def word_suggestions(self):
+        """Suggest word list entries from the transcripts in the recordings folder."""
+        dlg = WordCandidatesDialog(self, [core.recordings_base(self.cfg)])
+        dlg.exec()
+        if dlg.added:
+            self.update_info()
 
     def open_recordings(self):
         """Open the folder with the kept takes (created if missing)."""
@@ -1633,6 +1763,12 @@ class MainWindow(QMainWindow):
         # means the dictation fails without anyone noticing.
         threading.Thread(target=core.notify, args=(msg[:200], "critical", 5000), daemon=True).start()
 
+    def _style_level_bar(self, color):
+        self.level_bar.setStyleSheet(
+            f"QProgressBar {{ background: rgba(127,127,127,0.18); border: none; border-radius: 3px; }}"
+            f"QProgressBar::chunk {{ background: {color}; border-radius: 3px; }}"
+        )
+
     def set_status(self, state, msg):
         styles = STATUS_STYLES_DARK if self._dark else STATUS_STYLES
         bg, fg = styles.get(state, styles["ready"])
@@ -1641,18 +1777,21 @@ class MainWindow(QMainWindow):
         self.status_label.setStyleSheet(f"font-size: 24px; font-weight: 500; color: {fg}; background: transparent;")
         self.hint_label.setStyleSheet(f"color: {fg}; background: transparent;")
         self.status_card.setStyleSheet(f"QFrame#statusCard {{ background: {bg}; border-radius: 12px; }}")
-        self.level_bar.setStyleSheet(
-            f"QProgressBar {{ background: rgba(127,127,127,0.18); border: none; border-radius: 3px; }}"
-            f"QProgressBar::chunk {{ background: {fg}; border-radius: 3px; }}"
-        )
+        self._level_fg = fg
+        self._clip_shown = False
+        self._style_level_bar(fg)
         if state == "recording":
             if self._rec_started is None:
                 self._rec_started = time.monotonic()
+                self._clip_until = 0.0
+                self._clipped_take = False
                 self.level_bar.setValue(0)
                 self._rec_timer.start()
             self.level_bar.setVisible(True)
             self._rec_tick()
         else:
+            if self._rec_started is not None and self._clipped_take:
+                core.log.info("take clipped: peak reached %d, the microphone is too loud", CLIP_PEAK)
             self._rec_started = None
             self._rec_timer.stop()
             self.level_bar.setVisible(False)

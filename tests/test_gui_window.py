@@ -50,6 +50,52 @@ class Window(unittest.TestCase):
         self.assertTrue(self.w.level_bar.isHidden())
         self.assertFalse(self.w._rec_timer.isActive())
 
+    def test_clipping_turns_the_bar_red_and_says_so(self):
+        self.w.recorder.level = lambda: 32767
+        self.w.set_status("recording", "Recording...")
+        self.w._rec_tick()
+        self.assertIn(self.gui.CLIP_COLOR, self.w.level_bar.styleSheet())
+        self.assertIn("too loud", self.w.hint_label.text())
+        # the warning holds for a moment after the peak, then the bar is normal again
+        self.w.recorder.level = lambda: 8000
+        self.w._clip_until = time.monotonic() - 0.1
+        self.w._rec_tick()
+        self.assertNotIn(self.gui.CLIP_COLOR, self.w.level_bar.styleSheet())
+        self.assertNotIn("too loud", self.w.hint_label.text())
+        self.w.set_status("ready", "Ready")
+
+    def test_word_suggestions_add_and_keep(self):
+        import shutil
+        import tempfile
+        import textfix
+        import wordlist_candidates as wc
+        from PyQt6.QtCore import Qt
+        if not shutil.which("aspell") or wc.aspell_unknown(["Haus"], "de") is None:
+            self.skipTest("aspell with German dictionary missing")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "take.txt").write_text("Wir schliessen das. Die Wottliste ist gut.", encoding="utf-8")
+            old = textfix.WORDLIST_PATH, wc.OK_PATH
+            textfix.WORDLIST_PATH, wc.OK_PATH = tmp / "words.tsv", tmp / "words-ok.txt"
+            textfix.WORDLIST_PATH.write_text("# right<TAB>heard\n", encoding="utf-8")
+            textfix._cache.update(mtime=None, compiled=None)
+            try:
+                dlg = self.gui.WordCandidatesDialog(self.w, [tmp])
+                heard = {dlg._text(r, dlg.COL_HEARD): r for r in range(dlg.table.rowCount())}
+                self.assertEqual(dlg._text(heard["schliessen"], dlg.COL_RIGHT), "schließen")
+                self.assertEqual(dlg._checked(), [heard["schliessen"]])
+                dlg.add_checked()
+                self.assertIn("schließen\tschliessen\n", textfix.WORDLIST_PATH.read_text(encoding="utf-8"))
+                r = [r for r in range(dlg.table.rowCount()) if dlg._text(r, dlg.COL_HEARD) == "Wottliste"][0]
+                dlg.table.item(r, dlg.COL_CHECK).setCheckState(Qt.CheckState.Checked)
+                dlg.keep_checked()
+                self.assertEqual(wc.OK_PATH.read_text(encoding="utf-8"), "Wottliste\n")
+                self.assertEqual(dlg.added, 1)
+                dlg.deleteLater()
+            finally:
+                textfix.WORDLIST_PATH, wc.OK_PATH = old
+                textfix._cache.update(mtime=None, compiled=None)
+
     def test_history_keeps_earlier_takes_and_copies(self):
         from PyQt6.QtCore import Qt
         from PyQt6.QtWidgets import QApplication

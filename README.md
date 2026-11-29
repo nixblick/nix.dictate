@@ -138,7 +138,9 @@ Claude Code	Cloud Code
 - A right spelling in lower case keeps the capital at a sentence start (`heißt<TAB>heisst`
   turns "Heisst das?" into "Heißt das?").
 
-**Finding candidates.** `wordlist_candidates.py` reads your saved transcripts, applies the list
+**Finding candidates.** Tray menu **Word list suggestions…** shows them in a table: tick a row,
+type the right spelling, **Add to word list**; or tick words that are fine and **Keep as is**.
+On the command line, `wordlist_candidates.py` reads your saved transcripts, applies the list
 and prints the words neither the German nor the English dictionary knows, most frequent first,
 each with a short example — usually exactly the names the model mishears for you:
 
@@ -215,6 +217,9 @@ each other are where it errs.
 
 The status card says what to do next ("Tap Right Ctrl to start dictating"); while recording it
 shows the elapsed time and a level meter, so you see at once whether the microphone hears you.
+When the input clips (peak at the top of the range), the meter turns orange and says "too loud:
+turn the microphone down" for a moment; the log notes a clipped take. Clipped audio is
+recognised worse, so lower the input level in the system sound settings.
 Below: the last transcription with a **Copy** button and the earlier takes of this session —
 click one to copy it again. The history lives in memory only and is gone when the app quits.
 **Word list** and **Recordings** open the word list and the recordings folder. Colors follow a
