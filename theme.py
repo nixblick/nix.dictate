@@ -10,28 +10,28 @@ from PyQt6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
 THEMES = ("classic", "modern")
 
 LIGHT = {
-    "bg": "#F4F5F7", "surface": "#FFFFFF", "border": "#E1E4E8", "input": "#CDD2D8",
-    "text": "#17191C", "muted": "#5C636D", "chip": "#E9EBEE", "hover": "#EEF0F3",
+    "bg": "#F1F4FA", "surface": "#FFFFFF", "border": "#DDE3EE", "input": "#C9D1DE",
+    "text": "#17191C", "muted": "#58617A", "chip": "#E6EAF3", "hover": "#EDF1FA",
     "accent": "#3B5BDB", "on_accent": "#FFFFFF", "accent_soft": "#E6EBFF",
 }
 DARK = {
-    "bg": "#15171A", "surface": "#1E2125", "border": "#2E3238", "input": "#3A3F46",
-    "text": "#E8EAED", "muted": "#9AA1AA", "chip": "#24282D", "hover": "#262A30",
+    "bg": "#14161C", "surface": "#1C2029", "border": "#2C3240", "input": "#3A4152",
+    "text": "#E8EAF0", "muted": "#9CA4B8", "chip": "#232835", "hover": "#252B38",
     "accent": "#8EA2FF", "on_accent": "#15171A", "accent_soft": "#262C45",
 }
 NONE = "rgba(0,0,0,0)"
 # state: card background, card border, title, hint, dot, dot icon, ring around the dot, level track
 STATUS_LIGHT = {
-    "ready":        ("#FFFFFF", "#E1E4E8", "#17191C", "#5C636D", "#EEF0F3", "#17191C", NONE, "#EEF0F3"),
+    "ready":        ("#EAF6EE", "#CBE7D4", "#1D6B3A", "#3C664A", "#34A062", "#FFFFFF", "rgba(52,160,98,0.16)", "#CBE7D4"),
     "recording":    ("#FDEDEB", "#F6CFCB", "#B42318", "#8E2A20", "#D92D20", "#FFFFFF", "rgba(217,45,32,0.18)", "#F6CFCB"),
     "transcribing": ("#FFF5DB", "#F3DFA6", "#7A4B00", "#6B4A12", "#E9A100", "#FFFFFF", "rgba(233,161,0,0.18)", "#F3DFA6"),
-    "error":        ("#FFFFFF", "#E5A49D", "#B42318", "#5C636D", "#FDEDEB", "#B42318", NONE, "#EEF0F3"),
+    "error":        ("#FFF0E6", "#F6D2BA", "#A3420C", "#7A4A2C", "#F07A2B", "#FFFFFF", "rgba(240,122,43,0.16)", "#F6D2BA"),
 }
 STATUS_DARK = {
-    "ready":        ("#1E2125", "#2E3238", "#E8EAED", "#9AA1AA", "#2B3038", "#E8EAED", NONE, "#2B3038"),
+    "ready":        ("#16271D", "#24432F", "#9EE2B5", "#BCD9C5", "#4CC27A", "#10231A", "rgba(76,194,122,0.18)", "#24432F"),
     "recording":    ("#361D1E", "#4F2628", "#FFB4AB", "#F2C9C4", "#FF8A80", "#361D1E", "rgba(255,138,128,0.20)", "#4F2628"),
     "transcribing": ("#33291A", "#4A3B20", "#FFD88A", "#EED9B0", "#FFD88A", "#33291A", "rgba(255,216,138,0.16)", "#4A3B20"),
-    "error":        ("#1E2125", "#8C3A35", "#FFB4AB", "#9AA1AA", "#4F2628", "#FFB4AB", NONE, "#2B3038"),
+    "error":        ("#30221A", "#553825", "#FFC39E", "#E6C9B5", "#FF9A5C", "#30221A", "rgba(255,154,92,0.18)", "#553825"),
 }
 STATUS_ICON = {"ready": "mic", "recording": "mic", "transcribing": "wave", "error": "alert"}
 

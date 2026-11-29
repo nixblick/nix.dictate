@@ -906,6 +906,7 @@ STATUS_STYLES_DARK = {
     "error":        ("#4a1f22", "#ffb4b4"),
 }
 HISTORY_SIZE = 8
+MIN_TOGGLE_TAKE_S = 0.5  # toggle mode: a stop tap sooner than this after the start is ignored
 CLIP_PEAK = 32000        # int16 peak this close to the top means the microphone clips
 CLIP_HOLD_S = 1.5        # keep the warning that long, so a short peak is still seen
 CLIP_COLOR = "#f57c00"  # orange: stands out on the red recording card  # takes kept in the window's history (memory only, never saved)
@@ -1131,6 +1132,7 @@ class MainWindow(QMainWindow):
         self.key_held = False
         self.combo = False
         self.recording_active = False
+        self._take_started = 0.0    # toggle mode: when the current take was started by a tap
         self._stopped_at = 0.0      # toggle mode: when the last take was stopped by a tap
         self._stopped_flag = None   # its SendFlag, for a second tap right after
         self.listener = None
@@ -1385,8 +1387,15 @@ class MainWindow(QMainWindow):
         if thr > 0:
             parts.append(tr("min hold {thr}s", thr=f"{thr:.1f}"))
         if self._theme == "modern" and self._double_tap_on():
-            parts.append(tr("double tap: Enter"))
-        self.info_label.setText("  ·  ".join(parts))
+            # The double tap in the accent colour, the rest muted.
+            import html
+            sep = "&nbsp;&nbsp;·&nbsp;&nbsp;"
+            accent = theme.tokens(self._dark)["accent"]
+            self.info_label.setText(sep.join(html.escape(p) for p in parts) + sep +
+                                    f'<span style="color:{accent}; font-weight:600;">'
+                                    f'{html.escape(tr("double tap: Enter"))}</span>')
+        else:
+            self.info_label.setText("  ·  ".join(parts))
         self.info_label.setToolTip(tr("Model: {model}", model=cfg.get("model", "")))
         if not self.recording_active and getattr(self, "_state", "ready") == "ready":
             self._set_hint("ready")
@@ -1671,7 +1680,11 @@ class MainWindow(QMainWindow):
                 self.recording_active = True
                 self._pie_start()
         else:
-            if self.recording_active:
+            if self.recording_active and self.press_time - self._take_started < MIN_TOGGLE_TAKE_S:
+                # A second tap right after the start (a double tap out of habit) would end a take
+                # with no speech in it. Keep recording instead.
+                core.log.info("stop tap %.2fs after the start ignored", self.press_time - self._take_started)
+            elif self.recording_active:
                 self._stopped_flag = self.stop_and_transcribe()
                 self._stopped_at = self.press_time
                 self.recording_active = False
@@ -1679,6 +1692,7 @@ class MainWindow(QMainWindow):
                 pass
             elif self.start_recording():
                 self.recording_active = True
+                self._take_started = self.press_time
 
     def _double_tap(self):
         """Second tap right after a stop: send the take with Enter instead of starting a new one."""

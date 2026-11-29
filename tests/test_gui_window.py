@@ -141,6 +141,16 @@ class Window(unittest.TestCase):
         self._tap(108.0)          # a later tap starts the next take
         self.assertEqual(len(started), 2)
 
+    def test_double_tap_at_the_start_keeps_recording(self):
+        started, stopped = self._fake_takes()
+        self._tap(100.0)          # start
+        self._tap(100.3)          # too soon: ignored
+        self.assertTrue(self.w.recording_active)
+        self.assertEqual(stopped, [])
+        self._tap(104.0)          # real stop
+        self.assertFalse(self.w.recording_active)
+        self.assertEqual(len(stopped), 1)
+
     def test_slow_second_tap_starts_a_new_take(self):
         started, stopped = self._fake_takes()
         self._tap(100.0)

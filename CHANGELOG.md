@@ -3,6 +3,20 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.10.1] — 2026-11-29
+
+### Fixed
+- Typing with Caps Lock on (ydotool, Wayland): every letter came out in the wrong case
+  ("rÜCKMELDUNGEN AUS DER pRAXIS"). Dictate reads the Caps Lock LED, switches it off while it
+  types and on again afterwards. `core.caps_lock_on()`.
+- Toggle mode: a second tap within 0.5 s of the start (a double tap out of habit) ended the take
+  at once with "nothing recognised". Such a tap is now ignored and the recording goes on.
+
+### Changed
+- Modern look in soft pastel colours instead of grey: ready is green, transcribing amber,
+  errors orange, recording stays red; a light blue-grey window background; "2× tap = Enter"
+  in the accent colour.
+
 ## [0.10.0] — 2026-11-29
 
 ### Added

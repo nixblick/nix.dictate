@@ -76,6 +76,32 @@ class Qwertz(unittest.TestCase):
         self.assertNotIn("Привет", "".join(cm.output))
 
 
+class CapsLock(unittest.TestCase):
+    def _typed(self, caps):
+        import core
+        from unittest import mock
+        done = core.subprocess.CompletedProcess([], 0)
+        with mock.patch.object(core, "caps_lock_on", return_value=caps), \
+                mock.patch.object(core, "_xkb_layout", return_value="us"), \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}), \
+                mock.patch.object(core.subprocess, "run", return_value=done) as run:
+            core.type_text("Rückmeldung")
+        return [c.args[0] for c in run.call_args_list]
+
+    def test_caps_lock_is_switched_off_around_the_text(self):
+        calls = self._typed(True)
+        caps = ["ydotool", "key", "58:1", "58:0"]
+        self.assertEqual(calls[0], caps)
+        self.assertEqual(calls[-1], caps)
+        self.assertEqual(calls[1][:2], ["ydotool", "type"])
+
+    def test_no_caps_key_when_off_or_unknown(self):
+        for state in (False, None):
+            calls = self._typed(state)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][:2], ["ydotool", "type"])
+
+
 class SavedTakes(unittest.TestCase):
     def test_parallel_takes_keep_all_files_private(self):
         import core

@@ -423,6 +423,39 @@ WINDOWS_TERMINALS = {"windowsterminal", "openconsole", "conhost", "cmd", "powers
                      "wezterm-gui", "alacritty", "mintty", "putty"}
 
 
+def caps_lock_on():
+    """Linux: True when a keyboard's Caps Lock LED is lit, False when none is, None if unknown
+    (no evdev, no keyboard with that LED, or no access to /dev/input)."""
+    try:
+        import evdev
+        from evdev import ecodes
+    except Exception:
+        return None
+    seen = False
+    for path in evdev.list_devices():
+        try:
+            dev = evdev.InputDevice(path)
+        except Exception:
+            continue
+        try:
+            if "ydotool" in (dev.name or "").lower():
+                continue
+            if ecodes.LED_CAPSL not in dev.capabilities().get(ecodes.EV_LED, []):
+                continue
+            seen = True
+            if ecodes.LED_CAPSL in dev.leds():
+                return True
+        except Exception:
+            continue
+        finally:
+            dev.close()
+    return False if seen else None
+
+
+def _ydotool_caps_toggle():
+    subprocess.run(["ydotool", "key", "58:1", "58:0"], check=False, stderr=subprocess.DEVNULL)
+
+
 def type_text(text, app=""):
     """Put text into the focused window. app is its program name, if known."""
     if not text:
@@ -458,15 +491,25 @@ def type_text(text, app=""):
             if tool == "xdotool":
                 r = subprocess.run(["xdotool", "type", "--delay", "0", "--", text], check=False)
             else:
-                layout = _xkb_layout()
-                if layout in ("de", "de-nodeadkeys"):
-                    r = subprocess.CompletedProcess([], _ydotool_type_de(text, layout == "de"))
-                else:
-                    r = subprocess.run(
-                        ["ydotool", "type", "--key-delay", "0", "--", text],
-                        check=False,
-                        stderr=subprocess.DEVNULL,
-                    )
+                # ydotool sends raw keys: with Caps Lock on every letter comes out in the wrong
+                # case ("rÜCKMELDUNGEN"). Switch it off for the take, then back on.
+                caps = caps_lock_on()
+                if caps:
+                    _ydotool_caps_toggle()
+                    log.info("caps lock was on: off while typing, on again afterwards")
+                try:
+                    layout = _xkb_layout()
+                    if layout in ("de", "de-nodeadkeys"):
+                        r = subprocess.CompletedProcess([], _ydotool_type_de(text, layout == "de"))
+                    else:
+                        r = subprocess.run(
+                            ["ydotool", "type", "--key-delay", "0", "--", text],
+                            check=False,
+                            stderr=subprocess.DEVNULL,
+                        )
+                finally:
+                    if caps:
+                        _ydotool_caps_toggle()
             if r.returncode != 0:
                 log.error("%s exited with %s — text not typed", tool, r.returncode)
                 notify(tr("Typing failed ({tool} exit {code})", tool=tool, code=r.returncode), urgency="critical", timeout_ms=5000)
