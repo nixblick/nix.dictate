@@ -158,3 +158,55 @@ class StartupPin(unittest.TestCase):
     def test_take_that_is_all_pin_becomes_silence(self):
         audio = np.full((4579, 1), 32767, dtype=np.int16)
         self.assertEqual(int(np.abs(core.strip_startup_pin(audio)).max()), 0)
+
+
+WPCTL = """PipeWire 'pipewire-0' [1.4.9, anhi@host, cookie:1]
+ └─ Clients:
+        33. pipewire                            [1.4.9, anhi@host, pid:2105]
+
+Audio
+ ├─ Devices:
+ │      48. WD19 Dock                           [alsa]
+ │  
+ ├─ Sinks:
+ │  *   60. Internes Audio Analoges Stereo      [vol: 0.40]
+ │  
+ ├─ Sources:
+ │      58. {a:<35} [vol: 1.00]
+ │  *   59. {b:<35} [vol: 0.75]
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Video
+ ├─ Sources:
+ │  *   72. Integrated_Webcam_FHD (V4L2)
+"""
+
+
+class Microphones(unittest.TestCase):
+    def setUp(self):
+        global core
+        import core
+
+    def _run(self, cmd, **kw):
+        names = "-n" in cmd
+        a = "alsa_input.usb-dock-mic" if names else "USB Audio Headset-Mic"
+        b = "alsa_input.pci-analog-stereo" if names else "Internes Audio Analoges Stereo"
+        return subprocess.CompletedProcess(cmd, 0, WPCTL.format(a=a, b=b), "")
+
+    def test_lists_audio_sources_only_with_node_names(self):
+        from unittest import mock
+        with mock.patch.object(core, "IS_LINUX", True), mock.patch.object(core.subprocess, "run", self._run):
+            got = core.list_inputs()
+        self.assertEqual(got, [("USB Audio Headset-Mic", "alsa_input.usb-dock-mic"),
+                               ("Internes Audio Analoges Stereo", "alsa_input.pci-analog-stereo")])
+
+    def test_target_sets_and_clears_the_pipewire_node(self):
+        from unittest import mock
+        with mock.patch.object(core, "IS_LINUX", True), mock.patch.dict(os.environ, {}, clear=False):
+            self.assertIsNone(core._input_target("alsa_input.usb-dock-mic"))
+            self.assertEqual(os.environ["PIPEWIRE_NODE"], "alsa_input.usb-dock-mic")
+            core._input_target("")
+            self.assertNotIn("PIPEWIRE_NODE", os.environ)

@@ -245,6 +245,18 @@ class SettingsDialog(QDialog):
         self.key_box.setCurrentIndex(max(i, 0))
         self.form.addRow(tr("Hotkey:"), self.key_box)
 
+        self.mic_box = QComboBox()
+        self.mic_box.addItem(tr("System default"), "")
+        for label, dev in core.list_inputs():
+            self.mic_box.addItem(label, dev)
+        mic = self.cfg.get("input_device", "")
+        i = self.mic_box.findData(mic)
+        if i < 0:  # chosen earlier, not plugged in now: keep it, the default is used meanwhile
+            self.mic_box.addItem(tr("{name} (not connected)", name=mic), mic)
+            i = self.mic_box.count() - 1
+        self.mic_box.setCurrentIndex(i)
+        self.form.addRow(tr("Microphone:"), self.mic_box)
+
         self.model_box = QComboBox()
         self.form.addRow(tr("Model:"), self.model_box)
 
@@ -764,6 +776,7 @@ class SettingsDialog(QDialog):
             "mode":                  self.mode_box.currentData(),
             "theme":                 self.theme_box.currentData(),
             "key":                   self.key_box.currentData(),
+            "input_device":          self.mic_box.currentData(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "local_stt_num_threads": int(self.local_threads_box.value()),
@@ -906,6 +919,8 @@ STATUS_STYLES_DARK = {
     "error":        ("#4a1f22", "#ffb4b4"),
 }
 HISTORY_SIZE = 8
+HISTORY_MIN_H = 170      # px: about four entries, so the list is readable without resizing
+HISTORY_CHARS = 140      # an entry shows this much of a take (about two lines), the tooltip all of it
 MIN_TOGGLE_TAKE_S = 0.5  # toggle mode: a stop tap sooner than this after the start is ignored
 CLIP_PEAK = 32000        # int16 peak this close to the top means the microphone clips
 CLIP_HOLD_S = 1.5        # keep the warning that long, so a short peak is still seen
@@ -1263,9 +1278,16 @@ class MainWindow(QMainWindow):
             f"QListWidget {{ background: palette(base); border: 1px solid {border}; border-radius: 8px; padding: 2px; }}"
             f"QListWidget::item {{ padding: 4px 6px; }}"
         )
+        # Long takes wrap (two lines at most, the rest in the tooltip) instead of scrolling
+        # sideways: a click used to scroll the text out of sight.
+        self.history.setWordWrap(True)
+        self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.history.setAutoScroll(False)
+        self.history.setMinimumHeight(HISTORY_MIN_H)
         self.history.itemClicked.connect(lambda it: self._copy(it.data(Qt.ItemDataRole.UserRole)))
         v.addWidget(self.history, 1)
         self._history_placeholder()
+        self._load_history()
         self._retranslate_main()
 
         self.tray = None
@@ -1434,17 +1456,32 @@ class MainWindow(QMainWindow):
         it.setData(Qt.ItemDataRole.UserRole, None)
         self.history.addItem(it)
 
-    def _add_history(self, text):
+    def _add_history(self, text, when=None, at_end=False):
         first = self.history.item(0)
         if first is not None and first.data(Qt.ItemDataRole.UserRole) is None:
             self.history.clear()
         one_line = " ".join(text.split())
-        it = QListWidgetItem(f"{time.strftime('%H:%M')}   {one_line}")
+        short = one_line if len(one_line) <= HISTORY_CHARS else one_line[:HISTORY_CHARS].rsplit(" ", 1)[0] + " …"
+        it = QListWidgetItem(f"{when or time.strftime('%H:%M')}   {short}")
         it.setData(Qt.ItemDataRole.UserRole, text)
-        it.setToolTip(tr("Click to copy"))
-        self.history.insertItem(0, it)
+        it.setToolTip(tr("Click to copy") + ("\n\n" + one_line if short != one_line else ""))
+        if at_end:
+            self.history.addItem(it)
+        else:
+            self.history.insertItem(0, it)
         while self.history.count() > HISTORY_SIZE:
             self.history.takeItem(self.history.count() - 1)
+
+    def _load_history(self):
+        """Refill the window after a restart from today's kept transcripts (if takes are kept)."""
+        takes = core.todays_transcripts(self.cfg, HISTORY_SIZE + 1)
+        if not takes:
+            return
+        self._last_text = takes[0][1]
+        self.last.setPlainText(self._last_text)
+        self.copy_btn.setEnabled(True)
+        for when, text in takes[1:]:
+            self._add_history(text, when, at_end=True)
 
     def _copy(self, text):
         if not text:
@@ -1800,7 +1837,7 @@ class MainWindow(QMainWindow):
             self.set_status("error", tr("No API key — open Settings"))
             return False
         try:
-            self.recorder.start()
+            self.recorder.start(self.cfg.get("input_device", ""))
         except Exception as e:
             core.log.exception("could not open the microphone")
             self.on_error(tr("Microphone: {err}", err=e))

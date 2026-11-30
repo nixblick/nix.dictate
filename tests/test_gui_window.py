@@ -237,6 +237,53 @@ class Window(unittest.TestCase):
         self.assertNotEqual(keys["recording"], keys["transcribing"])
 
 
+class HistoryAfterRestart(unittest.TestCase):
+    """With takes kept on disk, a restarted window shows today's takes again."""
+
+    @classmethod
+    def setUpClass(cls):
+        Window.setUpClass.__func__(cls)
+
+    def setUp(self):
+        import tempfile
+        import i18n
+        i18n.set_language("en")
+        self.tmp = tempfile.TemporaryDirectory()
+        day = Path(self.tmp.name) / time.strftime("%Y-%m-%d")
+        day.mkdir()
+        for stem, text in [("091500", "first"), ("101200", "second"), ("101230", ""), ("113000", "newest")]:
+            (day / f"{stem}.parakeet.txt").write_text(text + "\n", encoding="utf-8")
+        old = self.core.load_config
+        self.core.load_config = lambda: dict(old(), save_recordings=True, recordings_dir=self.tmp.name)
+        try:
+            self.w = self.gui.MainWindow()
+        finally:
+            self.core.load_config = old
+
+    def tearDown(self):
+        self.w.deleteLater()
+        self.tmp.cleanup()
+
+    def test_todays_takes_come_back(self):
+        from PyQt6.QtCore import Qt
+        self.assertEqual(self.w.last.toPlainText(), "newest")
+        items = [self.w.history.item(i) for i in range(self.w.history.count())]
+        self.assertEqual([i.text() for i in items], ["10:12   second", "09:15   first"])
+        self.assertEqual(items[0].data(Qt.ItemDataRole.UserRole), "second")
+        self.assertTrue(self.w.copy_btn.isEnabled())
+
+    def test_long_take_wraps_instead_of_scrolling_sideways(self):
+        from PyQt6.QtCore import Qt
+        long = "wort " * 80
+        self.w._add_history(long, "12:00")
+        it = self.w.history.item(0)
+        self.assertTrue(it.text().endswith("…"))
+        self.assertLess(len(it.text()), 160)
+        self.assertEqual(it.data(Qt.ItemDataRole.UserRole), long)
+        self.assertTrue(self.w.history.wordWrap())
+        self.assertEqual(self.w.history.horizontalScrollBarPolicy(), Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+
 import threading as _threading  # noqa: E402
 _Thread = _threading.Thread
 

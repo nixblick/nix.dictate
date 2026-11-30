@@ -3,6 +3,23 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.11.0] — 2026-11-30
+
+### Added
+- Settings → Microphone: record from a chosen input instead of the system default
+  (`input_device`, empty = default). Linux lists the PipeWire sources via `wpctl` and points
+  the stream at the node through `PIPEWIRE_NODE`; an unplugged choice falls back to the
+  default and stays selected for when it is back. Windows and macOS list PortAudio inputs.
+
+### Fixed
+- "Earlier in this session" was empty after every restart, because the takes lived only in
+  memory. When takes are kept (`save_recordings`), the window now fills the last take and the
+  list from today's transcripts on start (`core.todays_transcripts`); nothing new is stored.
+- The history list was about one and a half rows high and scrolled sideways for long takes;
+  a click scrolled the text out of sight. Entries now wrap (up to ~140 characters, the full
+  take in the tooltip), there is no sideways scrolling, and the list keeps room for about
+  four entries.
+
 ## [0.10.2] — 2026-11-29
 
 ### Fixed

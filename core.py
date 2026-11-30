@@ -4,6 +4,7 @@ import json
 import logging
 import logging.handlers
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -145,6 +146,7 @@ DEFAULT_CONFIG = {
     "recordings_format":     "mp3",  # mp3 (plays everywhere), flac (lossless) or wav
     "append_space":          True,   # type a space after each take, so consecutive takes don't stick together
     "double_tap_ms":         400,    # toggle mode: a second tap this soon after the stop presses Enter after the text; 0 = off
+    "input_device":          "",     # microphone; "" = system default (Linux: PipeWire node name, else device name)
     "ydotool_layout":        "auto", # Wayland typing: auto (GNOME detection), de, de-nodeadkeys or us (no mapping)
     # Optional polishing of the transcript through a local Gemma 4 model
     # (see polish.py). Off by default; nothing is downloaded until the user
@@ -212,6 +214,28 @@ def save_recording(audio, cfg):
     except Exception:
         log.exception("could not save recording")
         return None
+
+
+def todays_transcripts(cfg, limit):
+    """Today's kept transcripts, newest first: [("HH:MM", text)], at most `limit`.
+    Only when takes are kept anyway (save_recordings), so the window's list survives a
+    restart without storing anything new."""
+    if not cfg.get("save_recordings"):
+        return []
+    import time
+    day = recordings_base(cfg) / time.strftime("%Y-%m-%d")
+    out = []
+    try:
+        for path in sorted(day.glob("*.txt"), key=lambda p: p.name, reverse=True):
+            stem = path.name.split(".")[0]
+            text = path.read_text(encoding="utf-8").strip()
+            if text and len(stem) >= 4 and stem[:4].isdigit():
+                out.append((f"{stem[:2]}:{stem[2:4]}", text))
+                if len(out) >= limit:
+                    break
+    except OSError:
+        log.exception("could not read today's transcripts")
+    return out
 
 
 def save_transcript(audio_path, text, cfg):
@@ -567,6 +591,54 @@ def strip_startup_pin(audio):
     return audio
 
 
+def _wpctl_sources(names):
+    """{id: text} of the audio sources `wpctl status` lists (names=True: node names)."""
+    r = subprocess.run(["wpctl", "status"] + (["-n"] if names else []),
+                       capture_output=True, text=True, timeout=3)
+    out, section, in_audio = {}, False, False
+    for line in r.stdout.splitlines():
+        if line.strip() and not line[0].isspace() and not line.startswith(("│", "├", "└")):
+            in_audio = line.strip().startswith("Audio")
+            section = False
+            continue
+        bare = line.strip("│├└─ \t")
+        if bare.endswith(":"):
+            section = in_audio and bare == "Sources:"
+            continue
+        m = re.match(r"\*?\s*(\d+)\.\s+(.+?)\s*(\[vol:.*\])?$", bare)
+        if section and m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
+def list_inputs():
+    """Microphones to choose from: [(label, input_device value)]. The system default
+    ("") is not in the list. Linux asks PipeWire (wpctl), elsewhere PortAudio."""
+    try:
+        if IS_LINUX:
+            labels, names = _wpctl_sources(False), _wpctl_sources(True)
+            return [(labels[i], names[i]) for i in labels if i in names]
+        api = sd.default.hostapi
+        return [(d["name"], d["name"]) for d in sd.query_devices()
+                if d["max_input_channels"] > 0 and d["hostapi"] == api]
+    except Exception:
+        log.exception("could not list the microphones")
+        return []
+
+
+def _input_target(device):
+    """Point the next input stream at `device`; returns the sounddevice `device` argument.
+    Linux goes through PipeWire's ALSA plugin, which reads PIPEWIRE_NODE when the stream
+    opens and falls back to the default source if that node is gone (headset unplugged)."""
+    if IS_LINUX:
+        if device:
+            os.environ["PIPEWIRE_NODE"] = device
+        else:
+            os.environ.pop("PIPEWIRE_NODE", None)
+        return None
+    return device or None
+
+
 class Recorder:
     """Each recording is a "take" (stream + its frames). detach() hands the
     current take to the caller without touching PipeWire, so a new start()
@@ -586,7 +658,7 @@ class Recorder:
         """Peak (0..32767) of the most recent block while recording, else 0. Never blocks."""
         return self._level if self._take is not None else 0
 
-    def start(self):
+    def start(self, device=""):
         with self.lock:
             if self._take is not None:
                 return
@@ -606,6 +678,7 @@ class Recorder:
                 self._level = int(peaks.max()) if len(indata) else 0
 
             stream = sd.InputStream(
+                device=_input_target(device),
                 samplerate=SAMPLE_RATE,
                 channels=CHANNELS,
                 dtype="int16",
