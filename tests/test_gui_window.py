@@ -268,7 +268,8 @@ class HistoryAfterRestart(unittest.TestCase):
         from PyQt6.QtCore import Qt
         self.assertEqual(self.w.last.toPlainText(), "newest")
         items = [self.w.history.item(i) for i in range(self.w.history.count())]
-        self.assertEqual([i.text() for i in items], ["10:12   second", "09:15   first"])
+        self.assertEqual([(i.data(self.gui.HISTORY_TIME_ROLE), i.text()) for i in items],
+                         [("10:12", "second"), ("09:15", "first")])
         self.assertEqual(items[0].data(Qt.ItemDataRole.UserRole), "second")
         self.assertTrue(self.w.copy_btn.isEnabled())
 

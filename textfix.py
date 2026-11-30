@@ -32,6 +32,11 @@ def ensure_wordlist():
     return WORDLIST_PATH
 
 
+# Between the parts of a variant the recogniser may put spaces, hyphens and one comma or
+# period: "Ai, Gude" and "Ai. Gude" are heard as "Ai Gude", so one variant covers all.
+_SEP = r"[\s\-]*(?:[,.][\s\-]*)?"
+
+
 def _parse(text):
     """[(pattern, right, letters)] for every variant; letters = its length without separators."""
     rules = []
@@ -44,9 +49,9 @@ def _parse(text):
         if not right:
             continue
         for variant in heard.split("|"):
-            parts = [p for p in re.split(r"[\s\-]+", variant.strip()) if p]
+            parts = [p for p in re.split(r"[\s\-,]+", variant.strip()) if p]
             if parts:
-                pattern = r"[\s\-]*".join(re.escape(p) for p in parts)
+                pattern = _SEP.join(re.escape(p) for p in parts)
                 rules.append((pattern, right, sum(len(p) for p in parts)))
     return rules
 

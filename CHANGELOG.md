@@ -3,6 +3,14 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.11.1] — 2026-11-30
+
+### Changed
+- History list: the time sits in its own column and a wrapped take is indented beside it
+  (`HistoryDelegate`; all parts drawn by the style, so both looks colour it as before).
+- Word list: between the parts of a variant one comma or period is allowed besides spaces and
+  hyphens. The recogniser writes "Ai, Gude" or "Ai. Gude"; the variant "Ai Gude" now covers both.
+
 ## [0.11.0] — 2026-11-30
 
 ### Added

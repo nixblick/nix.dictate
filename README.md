@@ -127,7 +127,7 @@ here). One rule per line, `right<TAB>heard 1|heard 2|…`, `#` starts a comment:
 Claude Code	Cloud Code
 ```
 
-- Variants match case-insensitively as whole words, with any spaces or hyphens between their parts
+- Variants match case-insensitively as whole words, with any spaces or hyphens and at most one comma or period between their parts ("Ai, Gude" matches the variant "Ai Gude")
   ("Pred 1" also hits "PRED-1").
 - Each spot is replaced at most once, the variant with the most letters wins, and a spot that
   already reads right is left alone (".gitignore" stays ".gitignore").

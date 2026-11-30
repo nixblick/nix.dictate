@@ -2,7 +2,7 @@
 #   cp words.example.tsv ~/.config/dictate/words.tsv
 #
 # One rule per line:   right <TAB> heard variant 1|heard variant 2|...
-# - case does not matter, spaces/hyphens between the parts do not matter
+# - case does not matter, spaces/hyphens (and one comma or period) between the parts do not matter
 #   ("Pred 1" also matches "PRED-1" and "Pred1")
 # - whole words only ("Predigt" is never touched by "Pred")
 # - the longest variant wins; a spot that already reads right is left alone

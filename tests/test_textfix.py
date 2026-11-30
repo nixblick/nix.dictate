@@ -50,6 +50,12 @@ class WordList(unittest.TestCase):
         self.assertEqual(self.fix("um PRED 1 zu testen"), "um bretteins zu testen")
         self.assertEqual(self.fix("und Cloud Code hilft"), "und Claude Code hilft")
 
+    def test_comma_or_period_between_parts(self):
+        self.assertEqual(self.fix("das ist Cloud, Code"), "das ist Claude Code")
+        self.assertEqual(self.fix("mit Cloud. Code"), "mit Claude Code")
+        self.assertEqual(self.fix("ein Cloud,, Code"), "ein Cloud,, Code")  # one mark at most
+        self.assertEqual(self.fix("die Cloud. Dann Code"), "die Cloud. Dann Code")  # other words between
+
     def test_already_right_suffix_and_prefix(self):
         self.assertEqual(self.fix("steht in der .gitignore drin"), "steht in der .gitignore drin")
         self.assertEqual(self.fix("ich nutze nix.dictate gern"), "ich nutze nix.dictate gern")

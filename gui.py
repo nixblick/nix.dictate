@@ -25,6 +25,8 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QSystemTrayIcon, QTabWidget, QTableWidget, QTableWidgetItem,
     QTextEdit, QToolButton, QVBoxLayout, QWidget, QHeaderView,
 )
+from PyQt6.QtCore import QSize  # history list (fork)
+from PyQt6.QtWidgets import QStyle, QStyledItemDelegate, QStyleOptionViewItem  # history list (fork)
 from pynput import keyboard, mouse
 
 import core
@@ -921,6 +923,49 @@ STATUS_STYLES_DARK = {
 HISTORY_SIZE = 8
 HISTORY_MIN_H = 170      # px: about four entries, so the list is readable without resizing
 HISTORY_CHARS = 140      # an entry shows this much of a take (about two lines), the tooltip all of it
+HISTORY_TIME_ROLE = Qt.ItemDataRole.UserRole + 1  # "HH:MM" of a take in the history list
+
+
+class HistoryDelegate(QStyledItemDelegate):
+    """Time in its own column, the take wrapped beside it (hanging indent).
+    Every part is drawn by the style, so the classic and modern looks colour it as before:
+    the whole row once without text (background, hover, selection), then time and text in
+    their own rects on top. Rows without a time (the placeholder) are drawn as usual."""
+
+    def _split(self, opt):
+        tw = opt.fontMetrics.horizontalAdvance("00:00") + 22
+        r = opt.rect
+        return r.adjusted(0, 0, -(r.width() - tw), 0), r.adjusted(tw - 8, 0, 0, 0)
+
+    def paint(self, painter, option, index):
+        when = index.data(HISTORY_TIME_ROLE)
+        if not when:
+            return super().paint(painter, option, index)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        text = opt.text
+        time_rect, text_rect = self._split(opt)
+        for rect, part in ((opt.rect, ""), (time_rect, when), (text_rect, text)):
+            o = QStyleOptionViewItem(opt)
+            o.rect, o.text = rect, part
+            if part:
+                o.state &= ~QStyle.StateFlag.State_HasFocus
+                o.displayAlignment = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop
+            style.drawControl(QStyle.ControlElement.CE_ItemViewItem, o, painter, opt.widget)
+
+    def sizeHint(self, option, index):
+        if not index.data(HISTORY_TIME_ROLE):
+            return super().sizeHint(option, index)
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if opt.rect.width() <= 0 and opt.widget is not None:
+            opt.rect.setWidth(opt.widget.viewport().width())
+        full = opt.rect.width()
+        _, opt.rect = self._split(opt)
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        size = style.sizeFromContents(QStyle.ContentsType.CT_ItemViewItem, opt, opt.rect.size(), opt.widget)
+        return QSize(full, size.height())
 MIN_TOGGLE_TAKE_S = 0.5  # toggle mode: a stop tap sooner than this after the start is ignored
 CLIP_PEAK = 32000        # int16 peak this close to the top means the microphone clips
 CLIP_HOLD_S = 1.5        # keep the warning that long, so a short peak is still seen
@@ -1284,6 +1329,7 @@ class MainWindow(QMainWindow):
         self.history.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.history.setAutoScroll(False)
         self.history.setMinimumHeight(HISTORY_MIN_H)
+        self.history.setItemDelegate(HistoryDelegate(self.history))
         self.history.itemClicked.connect(lambda it: self._copy(it.data(Qt.ItemDataRole.UserRole)))
         v.addWidget(self.history, 1)
         self._history_placeholder()
@@ -1462,7 +1508,8 @@ class MainWindow(QMainWindow):
             self.history.clear()
         one_line = " ".join(text.split())
         short = one_line if len(one_line) <= HISTORY_CHARS else one_line[:HISTORY_CHARS].rsplit(" ", 1)[0] + " …"
-        it = QListWidgetItem(f"{when or time.strftime('%H:%M')}   {short}")
+        it = QListWidgetItem(short)
+        it.setData(HISTORY_TIME_ROLE, when or time.strftime("%H:%M"))
         it.setData(Qt.ItemDataRole.UserRole, text)
         it.setToolTip(tr("Click to copy") + ("\n\n" + one_line if short != one_line else ""))
         if at_end:
