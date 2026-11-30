@@ -3,6 +3,15 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.10.2] — 2026-11-29
+
+### Fixed
+- Some inputs (seen on an HDA analog input after PipeWire resumes it) deliver the first
+  0.3-0.6 s of a take pinned at full scale, about every second take. That is no sound, but it
+  lit the clipping warning and gave the recogniser a hard step at the start. Such a block is
+  now silenced (`core.strip_startup_pin`), and the level meter ignores it, so the clipping
+  warning only shows real clipping.
+
 ## [0.10.1] — 2026-11-29
 
 ### Fixed

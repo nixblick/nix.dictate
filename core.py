@@ -540,6 +540,33 @@ def press_enter():
             continue
 
 
+PINNED = 32000          # |int16| at or above this counts as pinned to full scale
+PIN_MAX_S = 1.0         # a startup pin is looked for only this far into the take
+
+
+def strip_startup_pin(audio):
+    """Silence the full-scale block some inputs deliver right after the stream starts.
+
+    Seen on an HDA analog input after PipeWire resumes it: the first 0.3-0.6 s of a
+    take hold one value pinned at +32767 or -32768. That is no sound, yet it trips the
+    clipping warning and hands the recogniser a hard step. A take whose first 20 ms are
+    mostly pinned has that block zeroed up to the first unpinned sample; speech that
+    clips later in the take is left alone. Returns the same array, changed in place."""
+    a = audio.reshape(-1)
+    lim = min(len(a), int(PIN_MAX_S * SAMPLE_RATE))
+    head = min(lim, SAMPLE_RATE // 50)
+    if head == 0:
+        return audio
+    pinned = np.abs(a[:lim].astype(np.int32)) >= PINNED
+    if pinned[:head].mean() < 0.9:
+        return audio
+    free = np.flatnonzero(~pinned[head:])
+    n = head + int(free[0]) if len(free) else lim
+    a[:n] = 0
+    log.info("startup pin: %.2fs of full-scale input at the start silenced", n / SAMPLE_RATE)
+    return audio
+
+
 class Recorder:
     """Each recording is a "take" (stream + its frames). detach() hands the
     current take to the caller without touching PipeWire, so a new start()
@@ -564,11 +591,19 @@ class Recorder:
             if self._take is not None:
                 return
             frames = []
+            settled = [False]
 
             def callback(indata, n, time_info, status):
                 frames.append(indata.copy())
                 # int32: abs(-32768) overflows in int16
-                self._level = int(np.abs(indata.astype(np.int32)).max()) if len(indata) else 0
+                peaks = np.abs(indata.astype(np.int32))
+                if not settled[0]:
+                    # startup pin (see strip_startup_pin): no sound, so no level and no clip warning
+                    settled[0] = bool(len(indata)) and bool((peaks < PINNED).mean() > 0.5)
+                    if not settled[0]:
+                        self._level = 0
+                        return
+                self._level = int(peaks.max()) if len(indata) else 0
 
             stream = sd.InputStream(
                 samplerate=SAMPLE_RATE,
@@ -601,7 +636,7 @@ class Recorder:
             log.exception("closing input stream failed")
         if not frames:
             return None
-        return np.concatenate(frames, axis=0)
+        return strip_startup_pin(np.concatenate(frames, axis=0))
 
     def stop(self):
         return self.finish(self.detach())

@@ -131,3 +131,30 @@ class Headless(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StartupPin(unittest.TestCase):
+    def setUp(self):
+        global core
+        import core
+    """The full-scale block some inputs give right after the stream starts is silenced."""
+
+    def test_pinned_start_is_zeroed_speech_kept(self):
+        speech = (np.sin(np.arange(16000) / 5) * 8000).astype(np.int16)
+        pin = np.full(8000, -32768, dtype=np.int16)
+        pin[0] = -25156  # as recorded: one sample on the way up, then pinned
+        audio = np.concatenate([pin, speech]).reshape(-1, 1)
+        out = core.strip_startup_pin(audio)
+        self.assertEqual(out.shape, audio.shape)
+        self.assertEqual(int(np.abs(out[:8000].astype(np.int32)).max()), 0)
+        self.assertTrue(np.array_equal(out[8000:, 0], speech))
+
+    def test_clipping_speech_later_is_left_alone(self):
+        speech = (np.sin(np.arange(16000) / 5) * 8000).astype(np.int16)
+        speech[9000:9100] = 32767
+        out = core.strip_startup_pin(speech.copy().reshape(-1, 1))
+        self.assertTrue(np.array_equal(out[:, 0], speech))
+
+    def test_take_that_is_all_pin_becomes_silence(self):
+        audio = np.full((4579, 1), 32767, dtype=np.int16)
+        self.assertEqual(int(np.abs(core.strip_startup_pin(audio)).max()), 0)
