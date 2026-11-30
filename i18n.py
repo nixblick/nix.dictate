@@ -58,6 +58,11 @@ DE = {
     "Transcribing... (then Enter)": "Erkenne... (danach Enter)",
     "Appearance:": "Aussehen:",
     "Microphone:": "Mikrofon:",
+    "Tone when the microphone is ready and when recording stops": "Ton, sobald das Mikrofon bereit ist, und beim Stopp",
+    "The microphone needs a moment to wake up. Speak after the tone,\nthen nothing at the start is lost.":
+        "Das Mikrofon braucht einen Moment zum Aufwachen. Sprich nach dem Ton,\ndann geht am Anfang nichts verloren.",
+    "Microphone starting… wait for the tone": "Mikrofon startet … auf den Ton warten",
+    "Microphone starting…": "Mikrofon startet …",
     "System default": "Systemstandard",
     "{name} (not connected)": "{name} (nicht angeschlossen)",
     "Classic": "Klassisch",

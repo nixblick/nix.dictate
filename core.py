@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import wave
 from pathlib import Path
 
@@ -146,6 +147,7 @@ DEFAULT_CONFIG = {
     "recordings_format":     "mp3",  # mp3 (plays everywhere), flac (lossless) or wav
     "append_space":          True,   # type a space after each take, so consecutive takes don't stick together
     "double_tap_ms":         400,    # toggle mode: a second tap this soon after the stop presses Enter after the text; 0 = off
+    "sounds":                True,   # a tone once the microphone delivers sound (speak after it) and at the stop
     "input_device":          "",     # microphone; "" = system default (Linux: PipeWire node name, else device name)
     "ydotool_layout":        "auto", # Wayland typing: auto (GNOME detection), de, de-nodeadkeys or us (no mapping)
     # Optional polishing of the transcript through a local Gemma 4 model
@@ -564,6 +566,32 @@ def press_enter():
             continue
 
 
+TONE_RATE = 48000
+
+
+def _tone(freqs, each_s=0.07, volume=0.18):
+    """Short soft beep: one sine per frequency, each faded in and out (no clicks)."""
+    parts = []
+    for f in freqs:
+        t = np.arange(int(TONE_RATE * each_s)) / TONE_RATE
+        fade = np.minimum(1.0, np.minimum(t, t[::-1]) / 0.012)
+        parts.append(np.sin(2 * np.pi * f * t) * fade * volume)
+    return np.concatenate(parts).astype(np.float32)
+
+
+TONES = {"start": (660, 880), "stop": (880, 660)}  # rising: speak now, falling: done
+
+
+def play_tone(kind):
+    """Play the start or stop tone without blocking the caller (opening the output can take a moment)."""
+    def run():
+        try:
+            sd.play(_tone(TONES[kind]), TONE_RATE)
+        except Exception:
+            log.exception("could not play the %s tone", kind)
+    threading.Thread(target=run, daemon=True).start()
+
+
 PINNED = 32000          # |int16| at or above this counts as pinned to full scale
 PIN_MAX_S = 1.0         # a startup pin is looked for only this far into the take
 
@@ -649,10 +677,15 @@ class Recorder:
         self._take = None
         self.lock = threading.Lock()
         self._level = 0  # peak of the latest audio block, for the level meter
+        self._ready_after = None  # seconds from start until the input delivered sound, None = not yet
 
     @property
     def recording(self):
         return self._take is not None
+
+    def ready_after(self):
+        """Seconds the input needed to deliver real sound in this take, or None while it is still waking up."""
+        return self._ready_after if self._take is not None else None
 
     def level(self):
         """Peak (0..32767) of the most recent block while recording, else 0. Never blocks."""
@@ -664,17 +697,22 @@ class Recorder:
                 return
             frames = []
             settled = [False]
+            started = time.monotonic()
+            self._ready_after = None
 
             def callback(indata, n, time_info, status):
                 frames.append(indata.copy())
                 # int32: abs(-32768) overflows in int16
                 peaks = np.abs(indata.astype(np.int32))
                 if not settled[0]:
-                    # startup pin (see strip_startup_pin): no sound, so no level and no clip warning
-                    settled[0] = bool(len(indata)) and bool((peaks < PINNED).mean() > 0.5)
+                    # Waking the input takes 0.3-0.6 s on PipeWire: digital silence or a startup pin
+                    # (see strip_startup_pin). No sound yet, so no level, no clip warning, not ready.
+                    settled[0] = bool(len(indata)) and bool((peaks < PINNED).mean() > 0.5) \
+                        and bool(peaks.max() > 0)
                     if not settled[0]:
                         self._level = 0
                         return
+                    self._ready_after = time.monotonic() - started
                 self._level = int(peaks.max()) if len(indata) else 0
 
             stream = sd.InputStream(

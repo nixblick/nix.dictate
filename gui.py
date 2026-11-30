@@ -258,6 +258,11 @@ class SettingsDialog(QDialog):
             i = self.mic_box.count() - 1
         self.mic_box.setCurrentIndex(i)
         self.form.addRow(tr("Microphone:"), self.mic_box)
+        self.sounds_box = QCheckBox(tr("Tone when the microphone is ready and when recording stops"))
+        self.sounds_box.setChecked(bool(self.cfg.get("sounds", True)))
+        self.sounds_box.setToolTip(tr("The microphone needs a moment to wake up. Speak after the tone,\n"
+                                      "then nothing at the start is lost."))
+        self.form.addRow("", self.sounds_box)
 
         self.model_box = QComboBox()
         self.form.addRow(tr("Model:"), self.model_box)
@@ -779,6 +784,7 @@ class SettingsDialog(QDialog):
             "theme":                 self.theme_box.currentData(),
             "key":                   self.key_box.currentData(),
             "input_device":          self.mic_box.currentData(),
+            "sounds":                self.sounds_box.isChecked(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "local_stt_num_threads": int(self.local_threads_box.value()),
@@ -1193,6 +1199,7 @@ class MainWindow(QMainWindow):
         self.combo = False
         self.recording_active = False
         self._take_started = 0.0    # toggle mode: when the current take was started by a tap
+        self._mic_waking = False  # recording, but the input has not delivered sound yet
         self._stopped_at = 0.0      # toggle mode: when the last take was stopped by a tap
         self._stopped_flag = None   # its SendFlag, for a second tap right after
         self.listener = None
@@ -1562,6 +1569,16 @@ class MainWindow(QMainWindow):
         key = key_name(self.cfg.get("key"))
         stop = tr("release {key} to stop", key=key) if self.cfg.get("mode") == "ptt" \
             else tr("tap {key} to stop", key=key)
+        if self._mic_waking:
+            after = self.recorder.ready_after()
+            if after is not None:
+                self._mic_waking = False
+                core.log.info("microphone delivered sound %.2fs after the start", after)
+                if self.cfg.get("sounds", True):
+                    core.play_tone("start")
+            else:
+                stop = tr("Microphone starting… wait for the tone") if self.cfg.get("sounds", True) \
+                    else tr("Microphone starting…")
         if self._theme == "modern":
             self.time_label.setText(f"{secs // 60}:{secs % 60:02d}")
             self.hint_label.setText(stop)
@@ -1897,6 +1914,8 @@ class MainWindow(QMainWindow):
         # which freezes the GUI ("main on_release doesn't return"). Move the
         # whole pipeline (stop + transcribe) onto a worker thread and update
         # status immediately from the main thread instead.
+        if self.cfg.get("sounds", True):
+            core.play_tone("stop")
         self.set_status("transcribing", tr("Transcribing..."))
         # Detach here, on the GUI thread: the take now belongs to the worker,
         # so pressing the hotkey again right away starts a fresh recording
@@ -2024,6 +2043,7 @@ class MainWindow(QMainWindow):
         if state == "recording":
             if self._rec_started is None:
                 self._rec_started = time.monotonic()
+                self._mic_waking = True
                 self._clip_until = 0.0
                 self._clipped_take = False
                 self.level_bar.setValue(0)

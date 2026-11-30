@@ -210,3 +210,42 @@ class Microphones(unittest.TestCase):
             self.assertEqual(os.environ["PIPEWIRE_NODE"], "alsa_input.usb-dock-mic")
             core._input_target("")
             self.assertNotIn("PIPEWIRE_NODE", os.environ)
+
+
+class MicWakeUp(unittest.TestCase):
+    """The recorder knows when the input delivers real sound (silence and startup pin do not count)."""
+
+    def setUp(self):
+        global core
+        import core
+
+    def test_ready_only_after_real_sound(self):
+        from unittest import mock
+        got = {}
+
+        class Stream:
+            def __init__(self, **kw):
+                got["cb"] = kw["callback"]
+
+            def start(self):
+                pass
+
+        r = core.Recorder()
+        with mock.patch.object(core.sd, "InputStream", Stream):
+            r.start()
+        cb = got["cb"]
+        cb(np.zeros((512, 1), dtype=np.int16), 512, None, None)
+        self.assertIsNone(r.ready_after())
+        cb(np.full((512, 1), -32768, dtype=np.int16), 512, None, None)
+        self.assertIsNone(r.ready_after())
+        self.assertEqual(r.level(), 0)
+        cb((np.random.default_rng(1).normal(0, 300, (512, 1))).astype(np.int16), 512, None, None)
+        self.assertIsNotNone(r.ready_after())
+        self.assertGreater(r.level(), 0)
+
+    def test_tones_are_short_and_soft(self):
+        for kind in ("start", "stop"):
+            t = core._tone(core.TONES[kind])
+            self.assertLess(len(t) / core.TONE_RATE, 0.2)
+            self.assertLessEqual(float(np.abs(t).max()), 0.2)
+            self.assertLess(abs(float(t[0])), 0.01)  # faded in: no click

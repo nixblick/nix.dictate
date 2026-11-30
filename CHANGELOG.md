@@ -3,6 +3,16 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.12.0] — 2026-11-30
+
+### Added
+- Start and stop tones (Settings, on by default, `sounds`). A suspended input needs 0.3-0.6 s
+  after the start before it delivers sound (measured: every take after a pause began with
+  0.34-0.43 s of silence or a startup pin, the first word was lost). The recorder now tells
+  when real sound arrives (`Recorder.ready_after`, logged as "microphone delivered sound
+  after …"), the start tone plays then, and until then the window says "Microphone
+  starting… wait for the tone". A falling tone marks the stop.
+
 ## [0.11.1] — 2026-11-30
 
 ### Changed

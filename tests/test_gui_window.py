@@ -237,6 +237,54 @@ class Window(unittest.TestCase):
         self.assertNotEqual(keys["recording"], keys["transcribing"])
 
 
+class Tones(unittest.TestCase):
+    """Start tone once the microphone delivers sound, stop tone at the stop, both switchable."""
+
+    @classmethod
+    def setUpClass(cls):
+        Window.setUpClass.__func__(cls)
+
+    def setUp(self):
+        import i18n
+        i18n.set_language("en")
+        self.w = self.gui.MainWindow()
+        self.played = []
+        self._old = self.core.play_tone
+        self.core.play_tone = self.played.append
+        self.ready = None
+        self.w.recorder.ready_after = lambda: self.ready
+        self.w.recorder.level = lambda: 0
+
+    def tearDown(self):
+        self.core.play_tone = self._old
+        self.w._rec_timer.stop()
+        self.w.deleteLater()
+
+    def test_start_tone_waits_for_the_microphone(self):
+        self.w.set_status("recording", "Recording...")
+        self.w._rec_tick()
+        self.assertEqual(self.played, [])
+        self.assertIn("wait for the tone", self.w.hint_label.text())
+        self.ready = 0.4
+        self.w._rec_tick()
+        self.w._rec_tick()
+        self.assertEqual(self.played, ["start"])
+        self.assertNotIn("wait", self.w.hint_label.text())
+
+    def test_stop_tone_and_switch_off(self):
+        self.w.recorder.detach = lambda: None
+        self.w._stop_and_transcribe_worker = lambda *a, **k: None
+        self.w.stop_and_transcribe()
+        self.assertEqual(self.played, ["stop"])
+        self.w.cfg["sounds"] = False
+        self.w.set_status("ready", "Ready")
+        self.w.set_status("recording", "Recording...")
+        self.ready = 0.4
+        self.w._rec_tick()
+        self.w.stop_and_transcribe()
+        self.assertEqual(self.played, ["stop"])
+
+
 class HistoryAfterRestart(unittest.TestCase):
     """With takes kept on disk, a restarted window shows today's takes again."""
 
