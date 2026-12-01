@@ -3,6 +3,18 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.12.1] — 2026-12-01
+
+### Added
+- Double tap gets its own tone (three falling notes) instead of the stop tone, so you hear
+  that the take goes out with Enter.
+
+### Fixed
+- Toggle mode: the stop tone came with the first tap, while a second tap (send with Enter)
+  could still follow, which sounded like the end too early. It now waits out the double tap
+  window (`double_tap_ms`) and sounds then, or right away with the second tap. Push-to-talk
+  and a switched-off double tap keep the tone at the stop.
+
 ## [0.12.0] — 2026-11-30
 
 ### Added

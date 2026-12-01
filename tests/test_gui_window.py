@@ -271,17 +271,37 @@ class Tones(unittest.TestCase):
         self.assertEqual(self.played, ["start"])
         self.assertNotIn("wait", self.w.hint_label.text())
 
-    def test_stop_tone_and_switch_off(self):
+    def _stop(self):
         self.w.recorder.detach = lambda: None
         self.w._stop_and_transcribe_worker = lambda *a, **k: None
-        self.w.stop_and_transcribe()
+        self.w._stopped_flag = self.w.stop_and_transcribe()
+        self.w._stopped_at = 100.0
+
+    def test_toggle_stop_tone_waits_for_a_second_tap(self):
+        self._stop()
+        self.assertEqual(self.played, [])           # first tap: a second one may follow
+        self.assertTrue(self.w._stop_tone.isActive())
+        self.w._stop_tone.stop()
+        self.w._stop_tone.timeout.emit()           # window over, no second tap
+        self.assertEqual(self.played, ["stop"])
+
+    def test_double_tap_plays_the_sent_tone_at_once(self):
+        self._stop()
+        self.w.press_time = 100.2
+        self.assertTrue(self.w._double_tap())
+        self.assertEqual(self.played, ["sent"])
+        self.assertFalse(self.w._stop_tone.isActive())
+
+    def test_ptt_stop_tone_at_once_and_switch_off(self):
+        self.w.cfg["mode"] = "ptt"
+        self._stop()
         self.assertEqual(self.played, ["stop"])
         self.w.cfg["sounds"] = False
         self.w.set_status("ready", "Ready")
         self.w.set_status("recording", "Recording...")
         self.ready = 0.4
         self.w._rec_tick()
-        self.w.stop_and_transcribe()
+        self._stop()
         self.assertEqual(self.played, ["stop"])
 
 

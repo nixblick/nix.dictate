@@ -1290,6 +1290,9 @@ class MainWindow(QMainWindow):
         self._clip_shown = False
         self._clipped_take = False
         self._level_fg = ""
+        self._stop_tone = QTimer(self)  # toggle mode: the stop tone waits out the double tap window
+        self._stop_tone.setSingleShot(True)
+        self._stop_tone.timeout.connect(lambda: core.play_tone("stop"))
         self._rec_timer = QTimer(self)
         self._rec_timer.setInterval(100)
         self._rec_timer.timeout.connect(self._rec_tick)
@@ -1803,6 +1806,9 @@ class MainWindow(QMainWindow):
             return False
         self._stopped_flag = None
         core.log.info("double tap: Enter after the take")
+        if self._stop_tone.isActive():  # own tone: the take goes out with Enter
+            self._stop_tone.stop()
+            core.play_tone("sent")
         if flag.request():
             threading.Thread(target=core.press_enter, daemon=True).start()
         else:
@@ -1915,7 +1921,12 @@ class MainWindow(QMainWindow):
         # whole pipeline (stop + transcribe) onto a worker thread and update
         # status immediately from the main thread instead.
         if self.cfg.get("sounds", True):
-            core.play_tone("stop")
+            if self._double_tap_on():
+                # A second tap may still follow (Enter): the tone waits for it, so the first
+                # tap does not sound like the end while the user is still tapping.
+                self._stop_tone.start(int(float(self.cfg.get("double_tap_ms", 400))))
+            else:
+                core.play_tone("stop")
         self.set_status("transcribing", tr("Transcribing..."))
         # Detach here, on the GUI thread: the take now belongs to the worker,
         # so pressing the hotkey again right away starts a fresh recording

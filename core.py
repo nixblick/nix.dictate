@@ -579,7 +579,11 @@ def _tone(freqs, each_s=0.07, volume=0.18):
     return np.concatenate(parts).astype(np.float32)
 
 
-TONES = {"start": (660, 880), "stop": (880, 660)}  # rising: speak now, falling: done
+TONES = {
+    "start": (660, 880),        # rising: speak now
+    "stop": (880, 660),         # falling: done
+    "sent": (880, 660, 440),    # falling further: done and sent with Enter (double tap)
+}
 
 
 def play_tone(kind):

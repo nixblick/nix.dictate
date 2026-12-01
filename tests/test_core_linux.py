@@ -244,8 +244,8 @@ class MicWakeUp(unittest.TestCase):
         self.assertGreater(r.level(), 0)
 
     def test_tones_are_short_and_soft(self):
-        for kind in ("start", "stop"):
+        for kind in ("start", "stop", "sent"):
             t = core._tone(core.TONES[kind])
-            self.assertLess(len(t) / core.TONE_RATE, 0.2)
+            self.assertLess(len(t) / core.TONE_RATE, 0.25)
             self.assertLessEqual(float(np.abs(t).max()), 0.2)
             self.assertLess(abs(float(t[0])), 0.01)  # faded in: no click
