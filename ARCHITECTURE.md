@@ -40,7 +40,8 @@ first use of the local provider. No server, no deployment.
 
 ## Status
 
-Used daily by the maintainer (German, Wayland/GNOME, offline provider). Upstream
-winidi/dictate is tracked as remote `upstream` and merged up to its latest commit. The modern look
-lives in `theme.py`; gui.py only has hooks (object references, `apply_theme()`, a branch in
-`set_status`), so upstream merges stay small.
+Used daily by the maintainer (German, Wayland/GNOME, offline provider). The original
+winidi/dictate is merged up to `082ad90`, its last MIT commit. From `15c114e` on it is Brepper
+(winidi/brepper-dictate) under AGPLv3 with additional terms; nix.dictate does not merge it and
+stays MIT. The modern look lives in `theme.py`; gui.py only has hooks (object references,
+`apply_theme()`, a branch in `set_status`).

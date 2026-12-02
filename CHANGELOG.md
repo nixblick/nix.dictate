@@ -3,6 +3,14 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.12.2] — 2026-12-02
+
+### Changed
+- No more merges from upstream: winidi/dictate became Brepper (winidi/brepper-dictate) and is
+  AGPLv3 with additional terms from commit `15c114e` on. nix.dictate stays MIT; it holds the
+  original up to `082ad90`, the last MIT commit. CLAUDE.md, ARCHITECTURE.md and README say so.
+- README: the Windows install clones nix.dictate instead of the original repository.
+
 ## [0.12.1] — 2026-12-01
 
 ### Added

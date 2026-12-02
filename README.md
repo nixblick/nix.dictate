@@ -9,7 +9,9 @@ Tap a hotkey, speak, tap again — the transcribed text is typed wherever your c
 > **Based on [winidi/dictate](https://github.com/winidi/dictate)** (MIT), with its full commit
 > history. nix.dictate is developed further by André ([nixblick](https://github.com/nixblick) /
 > [creaVisions](https://www.creavisions.de)) together with [Claude Code](https://claude.com/claude-code).
-> Thanks to winidi for the original tool.
+> Thanks to winidi for the original tool. The original has since become Brepper
+> ([winidi/brepper-dictate](https://github.com/winidi/brepper-dictate), AGPLv3); nix.dictate
+> continues the MIT line up to its last MIT commit and takes no code from Brepper.
 
 ## What nix.dictate adds
 
@@ -71,8 +73,8 @@ If the installer added you to the `input` group you must log out and back in for
 Install Python 3.10+ from [python.org](https://www.python.org/downloads/windows/) (tick *Add python.exe to PATH*), then in PowerShell:
 
 ```powershell
-git clone https://github.com/winidi/dictate.git
-cd dictate
+git clone https://github.com/nixblick/nix.dictate.git
+cd nix.dictate
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 

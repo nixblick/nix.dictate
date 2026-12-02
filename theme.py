@@ -1,7 +1,6 @@
 """Appearance: "classic" (the look Dictate always had) or "modern".
 
-Everything the modern look needs lives here, so gui.py keeps only a few hooks and merges from
-upstream winidi/dictate stay easy. Classic leaves Qt's style, palette and the window's own
+Everything the modern look needs lives here, so gui.py keeps only a few hooks. Classic leaves Qt's style, palette and the window's own
 stylesheets exactly as they were.
 """
 from PyQt6.QtCore import QByteArray, QRectF, Qt
