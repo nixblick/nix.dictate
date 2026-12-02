@@ -21,7 +21,6 @@ NOISE_FACTOR = 3.0    # speech is this many times louder (RMS) than the quiet pa
 MIN_LEVEL = 30.0      # RMS below this is quiet in any case (int16 scale)
 PREPARE_S = 1.0       # the start of the take is handed to `prepare` (startup pin) once this long
 HIST_W = 100         # windows (3 s) of the pieces before, for a piece still too short
-HOLD_WAIT_S = 2.0     # wait at most this long for the hotkey to be let go before typing
 
 
 def window_rms(audio, sr, win_s=WIN_S):
@@ -91,12 +90,13 @@ class LiveTake:
 
     frames      the recorder's list of audio blocks, still growing (int16, (n, 1) or (n,))
     recognize   audio -> text (already corrected); runs on the worker thread
-    type_piece  text -> None; types into the focused window
+    type_piece  (text, wait) -> None; types into the focused window, calling wait() before each
+                bit of a few words and stopping when it returns False (core.type_text)
     prepare     audio -> audio for the start of the take (e.g. silence a startup pin)
     held        () -> True while the hotkey is down; typing waits for it to come up
 
     step() does one round and is what the tests drive; start() runs it on a thread.
-    finish(audio) recognises what is left after the stop and returns it.
+    finish(audio) recognises what is left after the stop and returns it; type_gated types it.
     """
 
     def __init__(self, frames, recognize, type_piece, sr, prepare=None, held=None,
@@ -154,20 +154,27 @@ class LiveTake:
         cut = self.cutter.cut(self._buf)
         if cut is None:
             return False
-        piece, self._buf = self._buf[:cut], self._buf[cut:]
+        # Counted as done only once recognised: if this fails, the stop takes it up again.
+        text = self.recognize(self._buf[:cut])
+        self._buf = self._buf[cut:]
         self.consumed += cut
-        text = self.recognize(piece)
         if text and not self._cancel.is_set():
-            self._type(text)
+            self.type_gated((" " if self.pieces else "") + text)
+            self.pieces.append(text)
         return True
 
-    def _type(self, text):
-        # Typing while the hotkey (e.g. Ctrl) is down would turn letters into shortcuts.
-        until = time.monotonic() + HOLD_WAIT_S
-        while self.held() and time.monotonic() < until:
-            time.sleep(0.02)
-        self.type_piece((" " if self.pieces else "") + text)
-        self.pieces.append(text)
+    def keys_up(self):
+        """Wait until the hotkey is let go (or the take is dropped). Returns False if dropped."""
+        while self.held() and not self._cancel.is_set():
+            time.sleep(0.01)
+        return not self._cancel.is_set()
+
+    def type_gated(self, text):
+        """Type text so that no key goes out while the hotkey is down: a hotkey such as Ctrl,
+        tapped to stop while a piece is being typed, would turn the letters into shortcuts
+        (Ctrl+C, Ctrl+D in a terminal). type_piece calls keys_up before each bit of a few words.
+        No time limit: a dropped take ends the wait."""
+        self.type_piece(text, self.keys_up)
 
     # -------------------------------------------------------------- end of the take
     def stop(self):

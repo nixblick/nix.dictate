@@ -95,6 +95,37 @@ class CapsLock(unittest.TestCase):
         self.assertEqual(calls[-1], caps)
         self.assertEqual(calls[1][:2], ["ydotool", "type"])
 
+    def test_wait_before_each_bit_caps_and_layout_once(self):
+        import core
+        from unittest import mock
+        done = core.subprocess.CompletedProcess([], 0)
+        order = []
+        with mock.patch.object(core, "caps_lock_on", return_value=False) as caps, \
+                mock.patch.object(core, "_xkb_layout", return_value="us") as layout, \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}), \
+                mock.patch.object(core.subprocess, "run",
+                                  side_effect=lambda cmd, **k: order.append(cmd[-1]) or done):
+            core.type_text("eins zwei drei vier fünf sechs", wait=lambda: order.append("wait") or True)
+        self.assertEqual(order, ["wait", "eins zwei drei vier", "wait", " fünf sechs"])
+        self.assertEqual((caps.call_count, layout.call_count), (1, 1))
+
+    def test_wait_saying_no_stops_typing(self):
+        import core
+        from unittest import mock
+        done = core.subprocess.CompletedProcess([], 0)
+        answers = iter([True, False])
+        with mock.patch.object(core, "caps_lock_on", return_value=None), \
+                mock.patch.object(core, "_xkb_layout", return_value="us"), \
+                mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}), \
+                mock.patch.object(core.subprocess, "run", return_value=done) as run:
+            core.type_text("eins zwei drei vier fünf", wait=lambda: next(answers))
+        self.assertEqual([c.args[0][-1] for c in run.call_args_list], ["eins zwei drei vier"])
+
+    def test_split_words_keeps_the_text(self):
+        import core
+        for text in ("", " ", "eins", " eins zwei  drei\nvier fünf ", "a b c d e f g h i"):
+            self.assertEqual("".join(core.split_words(text, 2)), text)
+
     def test_no_caps_key_when_off_or_unknown(self):
         for state in (False, None):
             calls = self._typed(state)

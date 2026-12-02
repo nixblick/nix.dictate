@@ -1,6 +1,8 @@
 """Live typing: pieces are cut at speech pauses and typed in order; synthetic audio, no model."""
+import re
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -38,6 +40,16 @@ class FakeRecognizer:
         return f"piece{len(self.lengths)}" if rms > 200 else ""
 
 
+def typer(out):
+    """Like core.type_text with wait: asks wait() before each word, stops when it says no."""
+    def type_piece(text, wait):
+        for word in re.findall(r"\s*\S+|\s+$", text):
+            if not wait():
+                return
+            out.append(word)
+    return type_piece
+
+
 def feed(take, audio, block_s=0.1):
     """Append audio to the take block by block, one step per block, like the recorder and the poll."""
     n = int(block_s * SR)
@@ -49,7 +61,7 @@ def feed(take, audio, block_s=0.1):
 def make(**kw):
     typed = []
     rec = FakeRecognizer()
-    take = live.LiveTake([], rec, typed.append, SR, **kw)
+    take = live.LiveTake([], rec, typer(typed), SR, **kw)
     return take, rec, typed
 
 
@@ -134,7 +146,7 @@ class Take(unittest.TestCase):
             take.cancel()  # the take is thrown away while this piece is being recognised
             return "late"
 
-        take = live.LiveTake([], recognize, typed.append, SR)
+        take = live.LiveTake([], recognize, typer(typed), SR)
         feed(take, np.concatenate([speech(2), quiet(1)]))
         self.assertEqual(typed, [])
 
@@ -161,15 +173,44 @@ class Take(unittest.TestCase):
         self.assertFalse(held.is_set())
         self.assertEqual(typed, ["piece1"])
 
+    def test_never_types_while_the_hotkey_is_down(self):
+        # The hotkey (Ctrl) goes down after the first word of a piece and up a moment later.
+        state = {"held": False}
+        seen = []
+
+        def type_piece(text, wait):
+            for word in re.findall(r"\s*\S+|\s+$", text):
+                if not wait():
+                    return
+                seen.append((state["held"], word))
+                if len(seen) == 1:
+                    state["held"] = True
+                    threading.Timer(0.1, lambda: state.update(held=False)).start()
+
+        take = live.LiveTake([], None, type_piece, SR, held=lambda: state["held"])
+        text = " eins zwei drei vier fünf "
+        t0 = time.monotonic()
+        take.type_gated(text)
+        self.assertGreaterEqual(time.monotonic() - t0, 0.09)  # it did wait
+        self.assertFalse(any(h for h, _ in seen))
+        self.assertEqual("".join(s for _, s in seen), text)
+
+    def test_cancel_ends_the_wait_for_the_hotkey(self):
+        typed = []
+        take = live.LiveTake([], None, typer(typed), SR, held=lambda: True)
+        threading.Timer(0.1, take.cancel).start()
+        take.type_gated("nie getippt")
+        self.assertEqual(typed, [])
+
     def test_thread_runs_and_stops(self):
         frames = []
         typed = []
-        take = live.LiveTake(frames, FakeRecognizer(), typed.append, SR, poll_s=0.01).start()
+        take = live.LiveTake(frames, FakeRecognizer(), typer(typed), SR, poll_s=0.01).start()
         for b in np.split(np.concatenate([speech(2), quiet(1)]), 30):
             frames.append(b.reshape(-1, 1))
-        deadline = __import__("time").monotonic() + 3
-        while not typed and __import__("time").monotonic() < deadline:
-            __import__("time").sleep(0.01)
+        deadline = time.monotonic() + 3
+        while not typed and time.monotonic() < deadline:
+            time.sleep(0.01)
         take.stop()
         self.assertEqual(typed, ["piece1"])
 
@@ -183,15 +224,15 @@ class Take(unittest.TestCase):
             return "all"
 
         frames = []
-        take = live.LiveTake(frames, recognize, lambda t: None, SR, poll_s=0.01)
+        take = live.LiveTake(frames, recognize, lambda t, w: None, SR, poll_s=0.01)
         audio = np.concatenate([speech(2), quiet(1), speech(1)])
         frames.extend(b.reshape(-1, 1) for b in np.split(audio, 10))
         with self.assertRaises(RuntimeError):
             take.step()
-        # The worker thread ends after a failure; the stop recognises from the failed piece on.
+        # The worker thread ends after a failure; the stop recognises the failed piece again.
         rest = take.finish(audio)
         self.assertEqual(rest, "all")
-        self.assertLess(calls[1], len(audio))
+        self.assertEqual(calls[1], len(audio))
 
 
 class German(unittest.TestCase):

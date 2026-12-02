@@ -3,6 +3,18 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.13.1] — 2026-12-02
+
+### Fixed
+- Live typing: nothing is typed while the hotkey is down. With Ctrl as hotkey, the tap to stop
+  could land while a piece was being typed and turn its letters into shortcuts (Ctrl+C, Ctrl+D
+  in a terminal); the wait gave up after 2 s, and the rest after the stop did not wait at all.
+  `core.type_text(…, wait=)` now types in bits of four words and asks before each; Caps Lock
+  and the layout are looked at once per text (the Caps Lock check takes ~300 ms). The rest and
+  the Enter of a double tap go through the same gate.
+- Live typing: a piece whose recognition failed was lost; the stop now recognises it again.
+- The time until a piece appears is about 1-2 s after the pause, not 0.5 s.
+
 ## [0.13.0] — 2026-12-02
 
 ### Added

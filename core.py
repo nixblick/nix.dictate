@@ -483,13 +483,30 @@ def _ydotool_caps_toggle():
     subprocess.run(["ydotool", "key", "58:1", "58:0"], check=False, stderr=subprocess.DEVNULL)
 
 
-def type_text(text, app=""):
-    """Put text into the focused window. app is its program name, if known."""
+TYPE_CHUNK_WORDS = 4  # with `wait`, text is typed in bits of this many words
+
+
+def split_words(text, n=TYPE_CHUNK_WORDS):
+    """Text in bits of n words, each with the whitespace before its words; joined they give text."""
+    words = re.findall(r"\s*\S+|\s+$", text)
+    return ["".join(words[i:i + n]) for i in range(0, len(words), n)] or [text]
+
+
+def type_text(text, app="", wait=None):
+    """Put text into the focused window. app is its program name, if known.
+
+    wait: called before each bit of a few words; typing goes on only while it returns True.
+    Live typing waits there for the hotkey to be let go, since a held Ctrl would turn the
+    letters into shortcuts. Caps Lock and the layout are looked at once for the whole text."""
     if not text:
         return
+    bits = split_words(text) if wait else [text]
+    go = wait or (lambda: True)
     if IS_WINDOWS and app and app.lower() not in WINDOWS_TERMINALS:
         try:
             import winclip
+            if not go():
+                return
             winclip.paste(text)
             log.info("pasted %d chars into %s", len(text), app)
             return
@@ -506,7 +523,10 @@ def type_text(text, app=""):
         # OS input API (SendInput with Unicode on Windows), so umlauts and
         # any layout come out right.
         try:
-            keyboard.Controller().type(text)
+            for bit in bits:
+                if not go():
+                    return
+                keyboard.Controller().type(bit)
         except Exception as e:
             log.exception("typing failed")
             notify(tr("Typing failed ({err})", err=e), urgency="critical", timeout_ms=5000)
@@ -516,7 +536,13 @@ def type_text(text, app=""):
     for tool in tools:
         try:
             if tool == "xdotool":
-                r = subprocess.run(["xdotool", "type", "--delay", "0", "--", text], check=False)
+                r = subprocess.CompletedProcess([], 0)
+                for bit in bits:
+                    if not go():
+                        break
+                    r = subprocess.run(["xdotool", "type", "--delay", "0", "--", bit], check=False)
+                    if r.returncode != 0:
+                        break
             else:
                 # ydotool sends raw keys: with Caps Lock on every letter comes out in the wrong
                 # case ("rÜCKMELDUNGEN"). Switch it off for the take, then back on.
@@ -526,14 +552,20 @@ def type_text(text, app=""):
                     log.info("caps lock was on: off while typing, on again afterwards")
                 try:
                     layout = _xkb_layout()
-                    if layout in ("de", "de-nodeadkeys"):
-                        r = subprocess.CompletedProcess([], _ydotool_type_de(text, layout == "de"))
-                    else:
-                        r = subprocess.run(
-                            ["ydotool", "type", "--key-delay", "0", "--", text],
-                            check=False,
-                            stderr=subprocess.DEVNULL,
-                        )
+                    r = subprocess.CompletedProcess([], 0)
+                    for bit in bits:
+                        if not go():
+                            break
+                        if layout in ("de", "de-nodeadkeys"):
+                            r = subprocess.CompletedProcess([], _ydotool_type_de(bit, layout == "de"))
+                        else:
+                            r = subprocess.run(
+                                ["ydotool", "type", "--key-delay", "0", "--", bit],
+                                check=False,
+                                stderr=subprocess.DEVNULL,
+                            )
+                        if r.returncode != 0:
+                            break
                 finally:
                     if caps:
                         _ydotool_caps_toggle()

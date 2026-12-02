@@ -217,21 +217,35 @@ class Window(unittest.TestCase):
         finally:
             self.w.recorder.frames = old
 
-    def test_live_take_types_the_rest_and_shows_the_whole(self):
-        typed = []
-        old = self.gui.type_take
-        self.gui.type_take = lambda text, app, flag: typed.append(text)
-        self.gui.threading.Thread = _Inline
+    def test_live_take_types_the_rest_then_enter_and_shows_the_whole(self):
+        import numpy as np
+        import live
+        gui, core = self.gui, self.core
+        typed, events = [], []
+
+        class Stream:
+            def stop(self): pass
+            def close(self): pass
+
+        old = (core.save_recording, core.save_transcript, core.press_enter, gui.ENTER_PAUSE)
+        core.save_recording = lambda audio, cfg: None
+        core.save_transcript = lambda *a: None
+        core.press_enter = lambda: events.append("enter")
+        gui.ENTER_PAUSE = 0
         try:
-            self.w.on_live_done(" und Schluss.", "Anfang. und Schluss.", self.gui.SendFlag())
-            sent = self.gui.SendFlag()
-            sent.request()
-            self.w.on_live_done("", "Alles schon getippt.", sent)  # only Enter is left
+            for request_enter, expect in ((False, [" und Schluss. "]), (True, [" und Schluss.", "enter"])):
+                typed.clear(); events.clear()
+                take = live.LiveTake([], lambda audio: "und Schluss.", lambda s, wait: events.append(s), 16000)
+                take.pieces = ["Anfang."]
+                flag = gui.SendFlag()
+                if request_enter:
+                    flag.request()
+                audio = (np.ones((16000, 1)) * 1000).astype(np.int16)
+                self.w._live_worker((Stream(), [audio]), take, flag)
+                self.assertEqual(events, expect)
+                self.assertEqual(self.w.last.toPlainText(), "Anfang. und Schluss.")
         finally:
-            self.gui.type_take = old
-            self.gui.threading.Thread = _Thread
-        self.assertEqual(typed, [" und Schluss. ", ""])
-        self.assertEqual(self.w.last.toPlainText(), "Alles schon getippt.")
+            core.save_recording, core.save_transcript, core.press_enter, gui.ENTER_PAUSE = old
 
     def test_modern_look_and_back_to_classic(self):
         from PyQt6.QtWidgets import QApplication

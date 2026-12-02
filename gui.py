@@ -152,7 +152,7 @@ class Bridge(QObject):
     hotkey_release = pyqtSignal()
     other_press = pyqtSignal()
     transcribed = pyqtSignal(str, str, str, object)   # final text, raw transcript, mode name, SendFlag
-    live_done = pyqtSignal(str, str, object)  # live take: text still to type, whole text, SendFlag
+    live_done = pyqtSignal(str)               # live take typed in full: the whole text
     polishing = pyqtSignal()
     mode_changed = pyqtSignal(object)         # pie segment index or None
     error = pyqtSignal(str)
@@ -1946,7 +1946,7 @@ class MainWindow(QMainWindow):
             return None
         app = polish.active_window()[0] if core.IS_WINDOWS else ""
         return live.LiveTake(frames, self._recognize_piece,
-                             lambda text: core.type_text(text, app), core.SAMPLE_RATE,
+                             lambda text, wait: core.type_text(text, app, wait=wait), core.SAMPLE_RATE,
                              prepare=core.strip_startup_pin, held=lambda: self.key_held,
                              log=core.log).start()
 
@@ -2022,8 +2022,16 @@ class MainWindow(QMainWindow):
                 core.keep_failed_audio(audio)
             self.bridge.error.emit(tr("Nothing transcribed ({secs}s) — {why}", secs=f"{secs:.0f}", why=why))
             return
-        # The rest joins the typed pieces with a space.
-        self.bridge.live_done.emit(" " + rest if rest and live_take.pieces else rest, text, flag)
+        # The rest joins the typed pieces with a space; typed here, through the same hotkey gate.
+        typed = " " + rest if rest and live_take.pieces else rest
+        if self.cfg.get("append_space", True) and not flag.enter:
+            typed += " "
+        live_take.type_gated(typed)
+        if flag.done_typing() and live_take.keys_up():
+            time.sleep(ENTER_PAUSE)
+            core.press_enter()
+            core.log.info("pressed Enter after the take (double tap)")
+        self.bridge.live_done.emit(text)
 
     def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, flag=None):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
@@ -2075,25 +2083,21 @@ class MainWindow(QMainWindow):
                 text = raw
         self.bridge.transcribed.emit(text, raw, mode_name, flag)
 
-    def _type_rest(self, typed, flag, whole):
-        # Only Windows chooses by program (paste or keystrokes).
-        app = polish.active_window()[0] if core.IS_WINDOWS else ""
-        # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
-        # No trailing space when the take goes out with Enter (asked for before the text came).
-        space = self.cfg.get("append_space", True) and not whole[-1:].isspace() \
-            and not (flag is not None and flag.enter)
-        typed = typed + " " if space else typed
-        threading.Thread(target=type_take, args=(typed, app, flag), daemon=True).start()
-
-    def on_live_done(self, rest, text, flag=None):
-        """Live take stopped: type what is left (or only the space / Enter), show the whole take."""
-        self._type_rest(rest, flag, text)
+    def on_live_done(self, text):
+        """Live take typed in full (pieces, rest, Enter): show it."""
         self._show_take(text)
         self.set_status("ready", tr("Ready"))
 
     def on_transcribed(self, text, raw="", mode_name="", flag=None):
         if text:
-            self._type_rest(text, flag, text)
+            # Only Windows chooses by program (paste or keystrokes).
+            app = polish.active_window()[0] if core.IS_WINDOWS else ""
+            # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
+            # No trailing space when the take goes out with Enter (asked for before the text came).
+            space = self.cfg.get("append_space", True) and not text[-1:].isspace() \
+                and not (flag is not None and flag.enter)
+            typed = text + " " if space else text
+            threading.Thread(target=type_take, args=(typed, app, flag), daemon=True).start()
             self._show_take(text, raw, mode_name)
         self.set_status("ready", tr("Ready"))
 
