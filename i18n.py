@@ -59,6 +59,13 @@ DE = {
     "Appearance:": "Aussehen:",
     "Microphone:": "Mikrofon:",
     "Tone when the microphone is ready and when recording stops": "Ton, sobald das Mikrofon bereit ist, und beim Stopp",
+    "Type along while speaking (at each pause)": "Beim Sprechen mitschreiben (an jeder Pause)",
+    "At every pause in speech the words so far are recognised and typed, the rest at the stop.\n"
+    "Only in toggle mode with the local model, and not while \"written text\" is on.\n"
+    "What is typed stays typed; at the pauses punctuation can come out a little differently.":
+        "An jeder Sprechpause wird das bisher Gesagte erkannt und getippt, der Rest beim Stopp.\n"
+        "Nur im Umschaltmodus mit dem lokalen Modell und nicht, solange „Schrifttext“ an ist.\n"
+        "Getipptes bleibt stehen; an den Pausen können Satzzeichen etwas anders ausfallen.",
     "The microphone needs a moment to wake up. Speak after the tone,\nthen nothing at the start is lost.":
         "Das Mikrofon braucht einen Moment zum Aufwachen. Sprich nach dem Ton,\ndann geht am Anfang nichts verloren.",
     "Microphone starting… wait for the tone": "Mikrofon startet … auf den Ton warten",

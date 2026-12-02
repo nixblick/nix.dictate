@@ -195,6 +195,44 @@ class Window(unittest.TestCase):
             self.gui.threading.Thread = _Thread
         self.assertEqual(typed, ["Los", "Weiter "])
 
+    def test_live_typing_only_when_it_is_safe(self):
+        w = self.w
+        w.cfg.update(live_typing=True, mode="toggle", provider="parakeet_local", polish_enabled=False)
+        self.assertTrue(w._live_on())
+        for change in ({"mode": "ptt"}, {"provider": "groq"}, {"polish_enabled": True}, {"live_typing": False}):
+            w.cfg.update(live_typing=True, mode="toggle", provider="parakeet_local", polish_enabled=False)
+            w.cfg.update(change)
+            self.assertFalse(w._live_on(), change)
+
+    def test_live_take_reads_the_recorders_own_list(self):
+        # The list is empty right after the start; the live take must hold that very list,
+        # not a stand-in, or it never sees the audio the recorder adds.
+        frames = []
+        old = self.w.recorder.frames
+        self.w.recorder.frames = lambda: frames
+        try:
+            take = self.w._start_live()
+            self.assertIs(take.frames, frames)
+            take.cancel()
+        finally:
+            self.w.recorder.frames = old
+
+    def test_live_take_types_the_rest_and_shows_the_whole(self):
+        typed = []
+        old = self.gui.type_take
+        self.gui.type_take = lambda text, app, flag: typed.append(text)
+        self.gui.threading.Thread = _Inline
+        try:
+            self.w.on_live_done(" und Schluss.", "Anfang. und Schluss.", self.gui.SendFlag())
+            sent = self.gui.SendFlag()
+            sent.request()
+            self.w.on_live_done("", "Alles schon getippt.", sent)  # only Enter is left
+        finally:
+            self.gui.type_take = old
+            self.gui.threading.Thread = _Thread
+        self.assertEqual(typed, [" und Schluss. ", ""])
+        self.assertEqual(self.w.last.toPlainText(), "Alles schon getippt.")
+
     def test_modern_look_and_back_to_classic(self):
         from PyQt6.QtWidgets import QApplication
         app = QApplication.instance()

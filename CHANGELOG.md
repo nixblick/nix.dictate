@@ -3,6 +3,21 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.13.0] — 2026-12-02
+
+### Added
+- Type along while speaking (Settings, off by default, `live_typing`): at every speech pause
+  the words so far are recognised and typed, the rest at the stop. A pause is 0.7 s of quiet
+  after at least 1.5 s of speech; quiet is measured against the take's own quiet level, so a
+  soft voice works too. A piece without a pause is cut after 25 s at its quietest spot. Only in
+  toggle mode, with the local model and without written text; otherwise the take goes as
+  before. Replayed over saved takes: pieces of 3-12 s, each typed about 0.5 s after its pause.
+  New module `live.py`, `Recorder.frames()`.
+
+### Changed
+- THIRD_PARTY.md: the original is taken up to `082ad90`, its last MIT commit; Brepper is named
+  with its license.
+
 ## [0.12.2] — 2026-12-02
 
 ### Changed

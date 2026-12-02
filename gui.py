@@ -31,6 +31,7 @@ from pynput import keyboard, mouse
 
 import core
 import i18n
+import live
 import pie
 import polish
 import theme
@@ -151,6 +152,7 @@ class Bridge(QObject):
     hotkey_release = pyqtSignal()
     other_press = pyqtSignal()
     transcribed = pyqtSignal(str, str, str, object)   # final text, raw transcript, mode name, SendFlag
+    live_done = pyqtSignal(str, str, object)  # live take: text still to type, whole text, SendFlag
     polishing = pyqtSignal()
     mode_changed = pyqtSignal(object)         # pie segment index or None
     error = pyqtSignal(str)
@@ -263,6 +265,13 @@ class SettingsDialog(QDialog):
         self.sounds_box.setToolTip(tr("The microphone needs a moment to wake up. Speak after the tone,\n"
                                       "then nothing at the start is lost."))
         self.form.addRow("", self.sounds_box)
+        self.live_box = QCheckBox(tr("Type along while speaking (at each pause)"))
+        self.live_box.setChecked(bool(self.cfg.get("live_typing", False)))
+        self.live_box.setToolTip(tr(
+            "At every pause in speech the words so far are recognised and typed, the rest at the stop.\n"
+            "Only in toggle mode with the local model, and not while \"written text\" is on.\n"
+            "What is typed stays typed; at the pauses punctuation can come out a little differently."))
+        self.form.addRow("", self.live_box)
 
         self.model_box = QComboBox()
         self.form.addRow(tr("Model:"), self.model_box)
@@ -785,6 +794,7 @@ class SettingsDialog(QDialog):
             "key":                   self.key_box.currentData(),
             "input_device":          self.mic_box.currentData(),
             "sounds":                self.sounds_box.isChecked(),
+            "live_typing":           self.live_box.isChecked(),
             "model":                 self.model_box.currentData(),
             "threshold":             float(self.threshold_box.value()),
             "local_stt_num_threads": int(self.local_threads_box.value()),
@@ -1181,6 +1191,8 @@ class MainWindow(QMainWindow):
         self.bridge.hotkey_release.connect(self.on_release)
         self.bridge.other_press.connect(self.on_other_press)
         self.bridge.transcribed.connect(self.on_transcribed)
+        self.bridge.live_done.connect(self.on_live_done)
+        self._live = None  # live.LiveTake of the take being recorded, in live mode
         self.bridge.polishing.connect(lambda: self.set_status("transcribing", tr("Polishing...")))
         self.bridge.mode_changed.connect(self.on_mode_changed)
         self.bridge.error.connect(self.on_error)
@@ -1912,8 +1924,39 @@ class MainWindow(QMainWindow):
             core.log.exception("could not open the microphone")
             self.on_error(tr("Microphone: {err}", err=e))
             return False
+        self._live = self._start_live() if self._live_on() else None
         self.set_status("recording", tr("Recording..."))
         return True
+
+    def _live_on(self):
+        """Live typing needs a tapped hotkey (a held one, e.g. Ctrl, would turn the typed letters
+        into shortcuts), the offline model (no request per pause) and no polish (it needs the
+        whole text)."""
+        if not self.cfg.get("live_typing"):
+            return False
+        local = core.PROVIDERS.get(self.cfg.get("provider"), {}).get("is_local")
+        if self.cfg.get("mode") == "ptt" or not local or self.cfg.get("polish_enabled"):
+            core.log.info("live typing is on but needs toggle mode, the offline model and no polish: whole take")
+            return False
+        return True
+
+    def _start_live(self):
+        frames = self.recorder.frames()  # empty at first, filled by the recorder as it records
+        if frames is None:
+            return None
+        app = polish.active_window()[0] if core.IS_WINDOWS else ""
+        return live.LiveTake(frames, self._recognize_piece,
+                             lambda text: core.type_text(text, app), core.SAMPLE_RATE,
+                             prepare=core.strip_startup_pin, held=lambda: self.key_held,
+                             log=core.log).start()
+
+    def _recognize_piece(self, audio):
+        """Live mode: recognise one piece on the LiveTake's thread, corrected by the word list."""
+        t0 = time.monotonic()
+        text = core.transcribe(audio, self.cfg)
+        core.log.info("transcribed %.1fs live piece, %d chars in %.1fs",
+                      len(audio) / core.SAMPLE_RATE, len(text or ""), time.monotonic() - t0)
+        return core.apply_wordlist(text)
 
     def stop_and_transcribe(self, mode=None):
         # recorder.stop() can block for hundreds of ms on PipeWire close,
@@ -1932,15 +1975,55 @@ class MainWindow(QMainWindow):
         # so pressing the hotkey again right away starts a fresh recording
         # instead of being swallowed by the worker's delayed stop.
         take = self.recorder.detach()
+        live_take, self._live = self._live, None
         # The window that has the focus now is the one that gets the text.
         ctx = polish.active_window() if self.cfg.get("polish_enabled") else ("", "")
         flag = SendFlag()
-        threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, flag), daemon=True).start()
+        if live_take is not None:
+            threading.Thread(target=self._live_worker, args=(take, live_take, flag), daemon=True).start()
+        else:
+            threading.Thread(target=self._stop_and_transcribe_worker, args=(take, ctx, mode, flag), daemon=True).start()
         return flag
 
     def _discard_take(self):
         take = self.recorder.detach()
+        if self._live is not None:
+            self._live.cancel()  # what is typed stays, nothing more follows
+            self._live = None
         threading.Thread(target=core.Recorder.finish, args=(take,), daemon=True).start()
+
+    def _live_worker(self, take, live_take, flag):
+        """Live mode after the stop: the pieces are typed already, recognise the rest."""
+        time.sleep(0.25)  # trailing buffer, as in the whole-take worker
+        audio = core.Recorder.finish(take)
+        if audio is None:
+            live_take.cancel()
+            core.log.warning("no audio captured (mic delivered no frames)")
+            self.bridge.error.emit(tr("No audio captured — check the microphone"))
+            return
+        secs = len(audio) / core.SAMPLE_RATE
+        peak = int(np.abs(audio).max())
+        saved = core.save_recording(audio, self.cfg)
+        if saved:
+            core.log.info("saved recording %s", saved)
+        try:
+            rest = live_take.finish(audio)
+        except Exception as e:
+            core.log.exception("transcribe failed: %.1fs audio, peak %d", secs, peak)
+            self.bridge.error.emit(str(e))
+            return
+        text = live_take.text(rest)
+        core.log.info("transcribed %.1fs audio live in %d pieces, peak %d, %d chars",
+                      secs, len(live_take.pieces) + bool(rest), peak, len(text))
+        core.save_transcript(saved, text, self.cfg)
+        if not text:
+            why = tr("microphone was silent") if peak < 300 else tr("no speech recognised")
+            if peak >= 300:
+                core.keep_failed_audio(audio)
+            self.bridge.error.emit(tr("Nothing transcribed ({secs}s) — {why}", secs=f"{secs:.0f}", why=why))
+            return
+        # The rest joins the typed pieces with a space.
+        self.bridge.live_done.emit(" " + rest if rest and live_take.pieces else rest, text, flag)
 
     def _stop_and_transcribe_worker(self, take, ctx=("", ""), mode=None, flag=None):
         # Short trailing buffer: PipeWire has ~50-100ms input latency and
@@ -1992,27 +2075,39 @@ class MainWindow(QMainWindow):
                 text = raw
         self.bridge.transcribed.emit(text, raw, mode_name, flag)
 
+    def _type_rest(self, typed, flag, whole):
+        # Only Windows chooses by program (paste or keystrokes).
+        app = polish.active_window()[0] if core.IS_WINDOWS else ""
+        # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
+        # No trailing space when the take goes out with Enter (asked for before the text came).
+        space = self.cfg.get("append_space", True) and not whole[-1:].isspace() \
+            and not (flag is not None and flag.enter)
+        typed = typed + " " if space else typed
+        threading.Thread(target=type_take, args=(typed, app, flag), daemon=True).start()
+
+    def on_live_done(self, rest, text, flag=None):
+        """Live take stopped: type what is left (or only the space / Enter), show the whole take."""
+        self._type_rest(rest, flag, text)
+        self._show_take(text)
+        self.set_status("ready", tr("Ready"))
+
     def on_transcribed(self, text, raw="", mode_name="", flag=None):
         if text:
-            # Only Windows chooses by program (paste or keystrokes).
-            app = polish.active_window()[0] if core.IS_WINDOWS else ""
-            # A trailing space keeps the next take from sticking to this one ("Test.Jetzt").
-            # No trailing space when the take goes out with Enter (asked for before the text came).
-            space = self.cfg.get("append_space", True) and not text[-1:].isspace() \
-                and not (flag is not None and flag.enter)
-            typed = text + " " if space else text
-            threading.Thread(target=type_take, args=(typed, app, flag), daemon=True).start()
-            if raw and raw != text:
-                tag = f" [{mode_name}]" if mode_name else ""
-                self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
-            else:
-                self.last.setPlainText(text)
-            if self._last_text:
-                self._add_history(self._last_text)  # the take shown above moves down
-            self._last_text = text
-            self.copy_btn.setEnabled(True)
-            self.update_info()  # the word list may have grown meanwhile
+            self._type_rest(text, flag, text)
+            self._show_take(text, raw, mode_name)
         self.set_status("ready", tr("Ready"))
+
+    def _show_take(self, text, raw="", mode_name=""):
+        if raw and raw != text:
+            tag = f" [{mode_name}]" if mode_name else ""
+            self.last.setPlainText(text + "\n\n" + tr("— as spoken{tag}: {raw}", tag=tag, raw=raw))
+        else:
+            self.last.setPlainText(text)
+        if self._last_text:
+            self._add_history(self._last_text)  # the take shown above moves down
+        self._last_text = text
+        self.copy_btn.setEnabled(True)
+        self.update_info()  # the word list may have grown meanwhile
 
     def on_notify(self, msg, urgency, timeout_ms):
         if not self.tray:

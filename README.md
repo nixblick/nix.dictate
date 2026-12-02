@@ -23,6 +23,8 @@ Tap a hotkey, speak, tap again — the transcribed text is typed wherever your c
 - **Every take kept** as MP3 / FLAC / WAV with its transcript next to it, to replay or to run a
   second engine (e.g. Whisper) over it.
 - **`transcribe_file.py`**: offline transcription of long recordings into `[hh:mm:ss] text` lines.
+- **Typing along while you speak** (optional): at every pause the words so far are typed, the
+  rest at the stop. See [Usage](#usage).
 
 ## Features
 
@@ -96,6 +98,7 @@ In **Settings** you can change:
 - **Appearance** — *Classic* (the look Dictate always had) or *Modern* (cards, a round status dot, icon buttons, follows the light or dark desktop). Switching applies at once
 - **Microphone** — *System default* or a chosen input. On Linux the list comes from PipeWire (`wpctl`); if the chosen microphone is unplugged, the default is used until it is back
 - **Tone when the microphone is ready and when recording stops** — on by default. A waking microphone delivers no sound for 0.3–0.6 s after the start (PipeWire resumes the input); the start tone comes once it does, so whatever you say after it is kept. The window shows "Microphone starting…" until then. In toggle mode with the double tap on, the stop tone waits out the double tap window; a double tap (send with Enter) gives its own, longer falling tone. `sounds` in the config
+- **Type along while speaking (at each pause)** — off by default. While you speak, every pause of about 0.7 s after at least 1.5 s of speech ends a piece: it is recognised and typed right away (about half a second later with the local model), the rest follows at the stop, then the space or the Enter of a double tap. A piece without a pause is cut after 25 s at its quietest spot. Only in toggle mode (a held hotkey such as Ctrl would turn the typed letters into shortcuts), only with the local model (no request per pause) and not with *written text* (it needs the whole take); otherwise the take is typed at the stop as before. What is typed stays typed, and at the cuts a full stop or a capital can come out where the whole take would have none. The kept recording and its transcript are the whole take. `live_typing` in the config
 - **Provider** — Groq, OpenAI, or Local (Parakeet DE)
 - **Mode** — push-to-talk (hold) or toggle (tap to start / tap to stop). In toggle mode a **double tap** stops and sends: the text is typed, then Enter is pressed (handy for chat prompts and terminals). The second tap may come up to 400 ms after the first; `"double_tap_ms"` in `config.json` changes that, `0` switches it off
 - **Hotkey** — F1–F12, modifier keys (Ctrl / Alt / Shift / Super), or one of the Logitech-style mouse side buttons (`MOUSE BACK`, `MOUSE FORWARD`, `MOUSE SIDE`, `MOUSE EXTRA`, `MOUSE TASK`). On Linux the mouse buttons need the evdev backend (i.e. `input`-group setup complete). On Windows the two thumb buttons arrive as `MOUSE BACK` / `MOUSE FORWARD` (`MOUSE SIDE` / `MOUSE EXTRA` are the same two buttons under their Linux names); `MOUSE TASK` is Linux-only. Avoid the Super / Windows key on Windows: releasing it opens the Start menu.

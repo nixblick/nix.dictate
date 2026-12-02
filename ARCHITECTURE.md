@@ -23,6 +23,7 @@ whole audio files.
 gui.py              tray app: hotkey -> Recorder -> worker thread -> save -> transcribe -> word list -> type
 core.py             config, Recorder, providers, type_text (QWERTZ mapping), word list, saving takes
 local_stt.py        Parakeet via sherpa-onnx; long audio split at pauses (encoder limit ~400 s)
+live.py             live typing: cuts the growing take at speech pauses, types piece by piece (no Qt)
 theme.py            appearance: classic (unchanged) or modern (Fusion, palette, scoped QSS, icons, status dot)
 evdev_listener.py   global hotkeys from /dev/input (Wayland), skips ydotool's own device
 transcribe_file.py  file -> ffmpeg -> Parakeet -> "[hh:mm:ss] text" lines

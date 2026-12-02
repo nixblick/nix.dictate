@@ -148,6 +148,7 @@ DEFAULT_CONFIG = {
     "append_space":          True,   # type a space after each take, so consecutive takes don't stick together
     "double_tap_ms":         400,    # toggle mode: a second tap this soon after the stop presses Enter after the text; 0 = off
     "sounds":                True,   # a tone once the microphone delivers sound (speak after it) and at the stop
+    "live_typing":           False,  # type each piece at a speech pause while still recording (live.py)
     "input_device":          "",     # microphone; "" = system default (Linux: PipeWire node name, else device name)
     "ydotool_layout":        "auto", # Wayland typing: auto (GNOME detection), de, de-nodeadkeys or us (no mapping)
     # Optional polishing of the transcript through a local Gemma 4 model
@@ -729,6 +730,11 @@ class Recorder:
             self._level = 0
             stream.start()
             self._take = (stream, frames)
+
+    def frames(self):
+        """The current take's list of audio blocks, still growing while it records, or None."""
+        with self.lock:
+            return self._take[1] if self._take is not None else None
 
     def detach(self):
         """Non-blocking: give up the current take (or None). Safe on the GUI thread."""

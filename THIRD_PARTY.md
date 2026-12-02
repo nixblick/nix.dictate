@@ -8,7 +8,7 @@ Licenses as reported by the installed packages' metadata (28.11.2026).
 
 | Project | License | Note |
 |---|---|---|
-| [winidi/dictate](https://github.com/winidi/dictate) | MIT | The original tool; nix.dictate continues it with its full history. |
+| [winidi/dictate](https://github.com/winidi/dictate) | MIT | The original tool; nix.dictate continues it with its full history up to commit `082ad90`, the last one under MIT. From `15c114e` on the original is Brepper ([winidi/brepper-dictate](https://github.com/winidi/brepper-dictate), AGPLv3 with additional terms); nix.dictate takes nothing from it. |
 
 ## Python packages
 

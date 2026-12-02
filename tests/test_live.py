@@ -1,0 +1,209 @@
+"""Live typing: pieces are cut at speech pauses and typed in order; synthetic audio, no model."""
+import sys
+import threading
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import live  # noqa: E402
+
+SR = 16000
+rng = np.random.default_rng(7)
+
+
+def noise(secs, level):
+    return (rng.standard_normal(int(secs * SR)) * level).astype(np.int16)
+
+
+def speech(secs, level=3000):
+    """Loud noise stands in for speech: the cutter only looks at loudness."""
+    return noise(secs, level)
+
+
+def quiet(secs, level=40):
+    return noise(secs, level)
+
+
+class FakeRecognizer:
+    """Names each piece by its order, remembers the lengths it was given."""
+
+    def __init__(self):
+        self.lengths = []
+
+    def __call__(self, audio):
+        self.lengths.append(len(audio) / SR)
+        rms = np.sqrt((audio.astype(np.float64) ** 2).mean()) if len(audio) else 0
+        return f"piece{len(self.lengths)}" if rms > 200 else ""
+
+
+def feed(take, audio, block_s=0.1):
+    """Append audio to the take block by block, one step per block, like the recorder and the poll."""
+    n = int(block_s * SR)
+    for i in range(0, len(audio), n):
+        take.frames.append(audio[i:i + n].reshape(-1, 1))
+        take.step()
+
+
+def make(**kw):
+    typed = []
+    rec = FakeRecognizer()
+    take = live.LiveTake([], rec, typed.append, SR, **kw)
+    return take, rec, typed
+
+
+class Cutter(unittest.TestCase):
+    def test_no_cut_without_pause(self):
+        c = live.PauseCutter(SR)
+        self.assertIsNone(c.cut(speech(5)))
+
+    def test_cut_in_the_pause(self):
+        c = live.PauseCutter(SR)
+        audio = np.concatenate([quiet(0.5), speech(2), quiet(1.0)])
+        n = c.cut(audio)
+        self.assertIsNotNone(n)
+        self.assertTrue(2.5 <= n / SR <= 3.5, n / SR)
+
+    def test_short_speech_waits(self):
+        c = live.PauseCutter(SR)
+        audio = np.concatenate([quiet(0.5), speech(0.6), quiet(1.0)])
+        self.assertIsNone(c.cut(audio))
+
+    def test_short_pause_is_no_cut(self):
+        c = live.PauseCutter(SR)
+        audio = np.concatenate([speech(2), quiet(0.3), speech(2)])
+        self.assertIsNone(c.cut(audio))
+
+    def test_long_speech_is_cut_anyway(self):
+        c = live.PauseCutter(SR, max_s=10)
+        n = c.cut(speech(11))
+        self.assertIsNotNone(n)
+        self.assertTrue(6 <= n / SR <= 11)
+
+    def test_quiet_speaker(self):
+        # Speech around -45 dBFS (rms ~180) over a quiet room is still told apart from the pauses.
+        c = live.PauseCutter(SR)
+        audio = np.concatenate([quiet(0.5, 15), speech(2, 180), quiet(1.0, 15)])
+        self.assertIsNotNone(c.cut(audio))
+
+    def test_quiet_level_follows_the_take(self):
+        # A very quiet start must not make the louder pauses later count as speech.
+        c = live.PauseCutter(SR)
+        self.assertIsNotNone(c.cut(np.concatenate([quiet(1, 5), speech(2), quiet(1, 5)])))
+        later = np.concatenate([quiet(0.2, 400), speech(2, 4000), quiet(1.0, 400)])
+        self.assertIsNotNone(c.cut(later))
+
+
+class Take(unittest.TestCase):
+    def test_pieces_typed_in_order_with_spaces(self):
+        take, rec, typed = make()
+        feed(take, np.concatenate([speech(2), quiet(1), speech(2), quiet(1), speech(1)]))
+        self.assertEqual(typed, ["piece1", " piece2"])
+        rest = take.finish(np.concatenate([b.reshape(-1) for b in take.frames]))
+        self.assertEqual(rest, "piece3")
+        self.assertEqual(take.text(rest), "piece1 piece2 piece3")
+
+    def test_rest_is_what_follows_the_last_cut(self):
+        take, rec, typed = make()
+        audio = np.concatenate([speech(2), quiet(1), speech(1.5)])
+        feed(take, audio)
+        take.finish(audio)
+        self.assertAlmostEqual(sum(rec.lengths), len(audio) / SR, places=3)
+
+    def test_nothing_typed_without_a_pause(self):
+        take, rec, typed = make()
+        audio = speech(4)
+        feed(take, audio)
+        self.assertEqual(typed, [])
+        self.assertEqual(take.finish(audio), "piece1")
+
+    def test_cancel_types_nothing_more(self):
+        take, rec, typed = make()
+        feed(take, np.concatenate([speech(2), quiet(1)]))
+        take.cancel()
+        feed(take, np.concatenate([speech(2), quiet(1)]))
+        self.assertEqual(typed, ["piece1"])
+        self.assertEqual(take.finish(np.zeros(10, dtype=np.int16)), "")
+
+    def test_cancel_during_recognition_drops_the_piece(self):
+        typed = []
+        take = None
+
+        def recognize(audio):
+            take.cancel()  # the take is thrown away while this piece is being recognised
+            return "late"
+
+        take = live.LiveTake([], recognize, typed.append, SR)
+        feed(take, np.concatenate([speech(2), quiet(1)]))
+        self.assertEqual(typed, [])
+
+    def test_prepare_sees_the_start_once(self):
+        calls = []
+
+        def prepare(audio):
+            calls.append(len(audio))
+            out = audio.copy()
+            out[:SR // 10] = 0
+            return out
+
+        take, rec, typed = make(prepare=prepare)
+        feed(take, np.concatenate([speech(2), quiet(1), speech(2), quiet(1)]))
+        self.assertEqual(len(calls), 1)
+        self.assertGreaterEqual(calls[0], live.PREPARE_S * SR)
+
+    def test_waits_for_the_hotkey_to_come_up(self):
+        held = threading.Event()
+        held.set()
+        threading.Timer(0.2, held.clear).start()
+        take, rec, typed = make(held=held.is_set)
+        feed(take, np.concatenate([speech(2), quiet(1)]))
+        self.assertFalse(held.is_set())
+        self.assertEqual(typed, ["piece1"])
+
+    def test_thread_runs_and_stops(self):
+        frames = []
+        typed = []
+        take = live.LiveTake(frames, FakeRecognizer(), typed.append, SR, poll_s=0.01).start()
+        for b in np.split(np.concatenate([speech(2), quiet(1)]), 30):
+            frames.append(b.reshape(-1, 1))
+        deadline = __import__("time").monotonic() + 3
+        while not typed and __import__("time").monotonic() < deadline:
+            __import__("time").sleep(0.01)
+        take.stop()
+        self.assertEqual(typed, ["piece1"])
+
+    def test_failing_piece_leaves_it_to_the_stop(self):
+        calls = []
+
+        def recognize(audio):
+            calls.append(len(audio))
+            if len(calls) == 1:
+                raise RuntimeError("model hiccup")
+            return "all"
+
+        frames = []
+        take = live.LiveTake(frames, recognize, lambda t: None, SR, poll_s=0.01)
+        audio = np.concatenate([speech(2), quiet(1), speech(1)])
+        frames.extend(b.reshape(-1, 1) for b in np.split(audio, 10))
+        with self.assertRaises(RuntimeError):
+            take.step()
+        # The worker thread ends after a failure; the stop recognises from the failed piece on.
+        rest = take.finish(audio)
+        self.assertEqual(rest, "all")
+        self.assertLess(calls[1], len(audio))
+
+
+class German(unittest.TestCase):
+    def test_setting_is_translated(self):
+        import i18n
+        i18n.set_language("de")
+        try:
+            self.assertEqual(i18n.tr("Type along while speaking (at each pause)"),
+                             "Beim Sprechen mitschreiben (an jeder Pause)")
+        finally:
+            i18n.set_language("en")
+
+
+if __name__ == "__main__":
+    unittest.main()
