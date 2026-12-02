@@ -12,6 +12,9 @@ Tap a hotkey, speak, tap again — the transcribed text is typed wherever your c
 > Thanks to winidi for the original tool. The original has since become Brepper
 > ([winidi/brepper-dictate](https://github.com/winidi/brepper-dictate), AGPLv3); nix.dictate
 > continues the MIT line up to its last MIT commit and takes no code from Brepper.
+>
+> nix.dictate is a personal tool, not a product: it gets fixes and small changes for daily use,
+> no release schedule and no marketing. Issues and pull requests are welcome all the same.
 
 ## What nix.dictate adds
 
