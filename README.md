@@ -29,7 +29,7 @@ Tap a hotkey, speak, tap again — the transcribed text is typed wherever your c
 ## Features
 
 - Push-to-talk or tap-to-toggle modes
-- System tray icon with status (ready / recording / transcribing)
+- System tray icon with status (ready / recording / transcribing). With a tray, closing the window keeps Dictate running there (Quit is in the tray menu), `gui.py --hidden` starts it straight into the tray (for autostart; without a tray it starts minimised), and starting it a second time from the menu or the search shows the running window
 - Hotkey bound to any function key, modifier (Ctrl / Alt / Shift), or Logitech-style mouse side button
 - Four transcription backends:
   - **Yorik** (home server) — sends the clip to a Yorik install on the LAN (`/v1/audio/transcriptions`, personal API token from Yorik's Settings → API tokens). One Parakeet for every device in the house; this machine carries no model.
@@ -288,6 +288,12 @@ If a hotkey silently does nothing after install, the two things to check are:
 
 1. `groups | grep input` — you must be in the `input` group in the current session. A fresh login is required; on Ubuntu the "Log out" menu item is often hidden when only one account exists, use `gnome-session-quit --logout --no-prompt` or reboot.
 2. The Dictate GUI window has a status label. If it never turns "Recording" while you hold the hotkey, evdev is not receiving events. If it turns "Recording" but not "Transcribing" when you release, your microphone is not producing audio — see the troubleshooting section.
+
+**No tray icon on GNOME.** GNOME shows tray icons only with the *AppIndicator and
+KStatusNotifierItem Support* extension (Ubuntu ships it on; Fedora / RHEL / Rocky: package
+`gnome-shell-extension-appindicator`, EPEL on the latter two). Install it, log out and in, then
+`gnome-extensions enable appindicatorsupport@rgcjonas.gmail.com`. Without it Dictate keeps its
+window open, since it is the only way to reach it.
 
 ## Troubleshooting
 

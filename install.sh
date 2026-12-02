@@ -45,9 +45,10 @@ mkdir -p ~/.local/share/applications
 cat > ~/.local/share/applications/dictate.desktop <<EOF
 [Desktop Entry]
 Type=Application
-Name=Dictate
+Name=nix.dictate
 GenericName=Voice dictation
-Comment=Voice dictation to keyboard (Groq / OpenAI Whisper)
+Comment=Voice dictation to keyboard (Groq / OpenAI Whisper / Parakeet DE)
+Keywords=dictate;dictation;Diktat;diktieren;Spracheingabe;speech;voice;nix;
 Exec=python3 ${SCRIPT_DIR}/gui.py
 Icon=audio-input-microphone
 Terminal=false

@@ -60,6 +60,8 @@ DE = {
     "Microphone:": "Mikrofon:",
     "Tone when the microphone is ready and when recording stops": "Ton, sobald das Mikrofon bereit ist, und beim Stopp",
     "Type along while speaking (at each pause)": "Beim Sprechen mitschreiben (an jeder Pause)",
+    "Still running in the tray. Quit from the tray menu.":
+        "Läuft im Tray weiter. Beenden über das Tray-Menü.",
     "At every pause in speech the words so far are recognised and typed, the rest at the stop.\n"
     "Only in toggle mode with the local model, and not while \"written text\" is on.\n"
     "What is typed stays typed; at the pauses punctuation can come out a little differently.":

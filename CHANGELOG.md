@@ -3,6 +3,21 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.14.0] — 2026-12-02
+
+### Added
+- `gui.py --hidden` starts straight into the tray (for autostart); without a tray it starts
+  minimised.
+- Starting Dictate a second time (menu, search) shows the window of the one already running
+  instead of only saying it runs (local socket per user).
+
+### Changed
+- With a tray icon, closing the window hides it; Dictate keeps running, Quit is in the tray
+  menu. A one-time hint says so. Without a tray, closing still ends Dictate.
+- `install.sh`: the menu entry is called nix.dictate and has search keywords (dictate, Diktat,
+  speech, …), so the search finds it by either name.
+- README: GNOME needs the AppIndicator extension for the tray icon.
+
 ## [0.13.1] — 2026-12-02
 
 ### Fixed

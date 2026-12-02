@@ -1359,6 +1359,7 @@ class MainWindow(QMainWindow):
         self._retranslate_main()
 
         self.tray = None
+        self._told_tray = False  # the "still running in the tray" hint comes once
         if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray = QSystemTrayIcon(make_tray_icon(), self)
             self.tray.setToolTip(APP_NAME)
@@ -2185,7 +2186,16 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, event):
-        QApplication.quit()
+        if self.tray is None:
+            QApplication.quit()  # no tray: the window is the only way back, closing ends Dictate
+            return
+        # With a tray icon, closing only hides the window; Quit is in the tray menu.
+        event.ignore()
+        self.hide()
+        if not self._told_tray:
+            self._told_tray = True
+            self.tray.showMessage(APP_NAME, tr("Still running in the tray. Quit from the tray menu."),
+                                  QSystemTrayIcon.MessageIcon.Information, 4000)
 
 
 _LOCK_FD = None
@@ -2213,6 +2223,45 @@ def acquire_single_instance_lock():
     return True
 
 
+def _instance_name():
+    """Name of the local socket a running Dictate listens on (one per user)."""
+    user = os.environ.get("USER") or os.environ.get("USERNAME") or "user"
+    return f"nix.dictate-{user}"
+
+
+def show_running_instance(name=None):
+    """Ask a Dictate that is already running to show its window. True if one answered."""
+    from PyQt6.QtNetwork import QLocalSocket
+    sock = QLocalSocket()
+    sock.connectToServer(name or _instance_name())
+    if not sock.waitForConnected(500):
+        return False
+    sock.write(b"show\n")
+    sock.waitForBytesWritten(500)
+    sock.disconnectFromServer()
+    return True
+
+
+def listen_for_show(win, name=None):
+    """Starting Dictate a second time (menu, search) shows the running one's window."""
+    from PyQt6.QtNetwork import QLocalServer
+    name = name or _instance_name()
+    QLocalServer.removeServer(name)  # left over from a crash; we hold the instance lock
+    server = QLocalServer(win)
+
+    def on_connection():
+        conn = server.nextPendingConnection()
+        if conn is not None:
+            conn.disconnectFromServer()
+            conn.deleteLater()
+        win.show_window()
+
+    server.newConnection.connect(on_connection)
+    if not server.listen(name):
+        core.log.warning("cannot listen on %s: %s", name, server.errorString())
+    return server
+
+
 def main():
     # Let Ctrl+C in the terminal actually kill us — Qt's C++ event loop
     # otherwise never yields to Python's SIGINT handler.
@@ -2229,6 +2278,8 @@ def main():
     app.aboutToQuit.connect(polish.stop_server)
     i18n.set_language(core.load_config().get("ui_language", "auto"))
     if not acquire_single_instance_lock():
+        if show_running_instance():
+            sys.exit(0)
         if core.IS_LINUX:
             core.notify(tr("Dictate is already running"), urgency="low")
         else:
@@ -2239,7 +2290,15 @@ def main():
     has_tray = QSystemTrayIcon.isSystemTrayAvailable()
     app.setQuitOnLastWindowClosed(not has_tray)
     win = MainWindow()
-    win.show()
+    win._show_server = listen_for_show(win)
+    # --hidden (autostart): start in the tray; without a tray, minimised, since the window is
+    # the only way to reach Dictate then.
+    if "--hidden" in sys.argv[1:]:
+        if win.tray is None:
+            win.showMinimized()
+        core.log.info("started hidden (%s)", "tray" if win.tray else "minimised, no tray")
+    else:
+        win.show()
     sys.exit(app.exec())
 
 

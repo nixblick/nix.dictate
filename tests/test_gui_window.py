@@ -195,6 +195,34 @@ class Window(unittest.TestCase):
             self.gui.threading.Thread = _Thread
         self.assertEqual(typed, ["Los", "Weiter "])
 
+    def test_closing_with_a_tray_only_hides(self):
+        from unittest import mock
+        w = self.w
+        w.tray = mock.Mock()
+        w.show()
+        w.close()
+        self.assertFalse(w.isVisible())
+        w.show()
+        w.close()
+        self.assertEqual(w.tray.showMessage.call_count, 1)  # the hint comes once
+        w.tray = None
+
+    def test_second_start_shows_the_running_window(self):
+        from PyQt6.QtWidgets import QApplication
+        name = f"nix.dictate-test-{os.getpid()}"
+        self.w.hide()
+        server = self.gui.listen_for_show(self.w, name)
+        try:
+            self.assertTrue(self.gui.show_running_instance(name))
+            deadline = time.monotonic() + 3
+            while not self.w.isVisible() and time.monotonic() < deadline:
+                QApplication.processEvents()
+                time.sleep(0.01)
+            self.assertTrue(self.w.isVisible())
+        finally:
+            server.close()
+        self.assertFalse(self.gui.show_running_instance(name + "-none"))
+
     def test_live_typing_only_when_it_is_safe(self):
         w = self.w
         w.cfg.update(live_typing=True, mode="toggle", provider="parakeet_local", polish_enabled=False)
