@@ -3,6 +3,12 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.14.1] — 2026-12-02
+
+### Fixed
+- `install.sh`: the menu entry's categories pass `desktop-file-validate` (`Audio` without
+  `AudioVideo` is an error there); now Utility and Accessibility.
+
 ## [0.14.0] — 2026-12-02
 
 ### Added

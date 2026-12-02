@@ -52,7 +52,7 @@ Keywords=dictate;dictation;Diktat;diktieren;Spracheingabe;speech;voice;nix;
 Exec=python3 ${SCRIPT_DIR}/gui.py
 Icon=audio-input-microphone
 Terminal=false
-Categories=Utility;Audio;Accessibility;
+Categories=Utility;Accessibility;
 StartupNotify=false
 EOF
 
