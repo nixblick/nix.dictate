@@ -3,6 +3,17 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.14.3] — 2026-12-11
+
+### Security
+- Text polishing: the llama.cpp runtime archives are checked against pinned SHA-256 sums
+  (`_SHA256` in `polish.py`) before they are unpacked; a mismatch deletes the download and
+  stops with an error.
+
+### Fixed
+- `windows-setup/einrichten.ps1` and `aktualisieren.ps1` fetched the code from the original
+  repository, which now redirects to Brepper; they fetch nix.dictate now.
+
 ## [0.14.2] — 2026-12-02
 
 ### Changed
