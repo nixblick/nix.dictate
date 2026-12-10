@@ -30,7 +30,7 @@ $Alt = if (Test-Path (Join-Path $App "VERSION")) { (Get-Content (Join-Path $App 
 Write-Host "Aktualisiere Dictate von $Alt auf $Commit ..."
 $Zip = Join-Path $Ziel "update.zip"
 $Tmp = Join-Path $Ziel "update_tmp"
-Invoke-WebRequest "https://github.com/winidi/dictate/archive/$Commit.zip" -OutFile $Zip -UseBasicParsing
+Invoke-WebRequest "https://github.com/nixblick/nix.dictate/archive/$Commit.zip" -OutFile $Zip -UseBasicParsing
 if (Test-Path $Tmp) { Remove-Item $Tmp -Recurse -Force }
 Expand-Archive $Zip $Tmp -Force
 $Neu = (Get-ChildItem $Tmp -Directory | Select-Object -First 1).FullName
