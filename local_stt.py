@@ -4,8 +4,11 @@ Offline transducer. Loads once at first use, warmed up so subsequent decodes
 have consistent latency. Not thread-safe over a single recognizer instance —
 we serialize decode calls with a lock; for single-user dictation that's fine.
 """
+import ctypes
 import os
+import sys
 import threading
+import time
 from typing import Callable, Optional
 
 import numpy as np
@@ -72,6 +75,7 @@ class LocalRecognizer:
         self._decode_lock = threading.Lock()
         self._ready = threading.Event()
         self._load_error: Optional[Exception] = None
+        self.last_use = time.monotonic()
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self) -> None:
@@ -131,9 +135,11 @@ class LocalRecognizer:
         peak = float(np.abs(chunk).max()) if len(chunk) else 0.0
         if 0.0 < peak < TARGET_PEAK:
             chunk = chunk * min(TARGET_PEAK / peak, MAX_GAIN)
+        self.last_use = time.monotonic()
         s = self._recognizer.create_stream()
         s.accept_waveform(TARGET_SR, chunk)
         self._recognizer.decode_stream(s)
+        self.last_use = time.monotonic()
         return s.result.text.strip()
 
 
@@ -162,6 +168,47 @@ def _split(audio: np.ndarray, max_s: float = MAX_CHUNK_S):
 
 _instance: Optional[LocalRecognizer] = None
 _instance_lock = threading.Lock()
+_idle_s = 0.0       # 0 = keep the model loaded
+_idle_timer: Optional[threading.Timer] = None
+
+
+def set_idle_unload(minutes: float) -> None:
+    """Free the model (~1 GB) after this many minutes without use; 0 keeps it."""
+    global _idle_s
+    with _instance_lock:
+        _idle_s = max(0.0, float(minutes)) * 60
+        _arm_idle_timer(_idle_s)
+
+
+def _arm_idle_timer(delay: float) -> None:
+    """(Re)start the idle timer. Call with _instance_lock held."""
+    global _idle_timer
+    if _idle_timer is not None:
+        _idle_timer.cancel()
+        _idle_timer = None
+    if _idle_s > 0 and _instance is not None:
+        _idle_timer = threading.Timer(delay, _unload_if_idle)
+        _idle_timer.daemon = True
+        _idle_timer.start()
+
+
+def _unload_if_idle() -> None:
+    """Drop the singleton once it has been idle long enough. A caller still
+    holding the recognizer keeps it alive, so a running decode is never cut."""
+    global _instance
+    with _instance_lock:
+        if _instance is None or _idle_s <= 0:
+            return
+        left = _idle_s - (time.monotonic() - _instance.last_use)
+        if left > 0:
+            _arm_idle_timer(left)
+            return
+        _instance = None
+    if sys.platform.startswith("linux"):
+        try:  # glibc keeps freed memory otherwise
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
 
 
 def get_recognizer(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
@@ -175,6 +222,8 @@ def get_recognizer(num_threads: int = DEFAULT_THREADS) -> LocalRecognizer:
     with _instance_lock:
         if _instance is None or _instance.num_threads != num_threads:
             _instance = LocalRecognizer(num_threads)
+        _instance.last_use = time.monotonic()
+        _arm_idle_timer(_idle_s)
         return _instance
 
 

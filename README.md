@@ -359,6 +359,7 @@ The CLI variant only works on X11 for the reasons described above. Use `gui.py` 
   "model": "whisper-large-v3-turbo",
   "threshold": 2.0,
   "local_stt_num_threads": 4,
+  "local_stt_idle_unload_min": 10,
   "polish_enabled": false,
   "polish_backend": "builtin",
   "polish_external_url": "http://127.0.0.1:11434/v1",

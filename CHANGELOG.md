@@ -3,6 +3,13 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.15.0] — 2026-12-12
+
+### Added
+- The local speech model is freed after 10 idle minutes (about 950 MB) and loads again in the
+  background as soon as a recording starts. `local_stt_idle_unload_min` in the config sets the
+  minutes, 0 keeps the model loaded as before.
+
 ## [0.14.2] — 2026-12-02
 
 ### Changed

@@ -1449,6 +1449,7 @@ class MainWindow(QMainWindow):
             return
         if not local_stt.model_installed():
             return
+        local_stt.set_idle_unload(self.cfg.get("local_stt_idle_unload_min", 10))
         local_stt.preload(int(self.cfg.get("local_stt_num_threads", local_stt.DEFAULT_THREADS)))
 
     def first_run(self):
@@ -1925,6 +1926,7 @@ class MainWindow(QMainWindow):
             core.log.exception("could not open the microphone")
             self.on_error(tr("Microphone: {err}", err=e))
             return False
+        self._preload_local_if_needed()  # unloaded while idle: load it again while the user speaks
         self._live = self._start_live() if self._live_on() else None
         self.set_status("recording", tr("Recording..."))
         return True
