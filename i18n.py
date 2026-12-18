@@ -385,6 +385,8 @@ DE = {
 
     # --- core / polish / local_stt messages ----------------------------------
     "Typing failed ({tool} exit {code})": "Tippen fehlgeschlagen ({tool} Exit {code})",
+    "Screen locked — text not typed, it is in the Dictate window":
+        "Bildschirm gesperrt — Text nicht getippt, er steht im Dictate-Fenster",
     "Typing failed ({err})": "Tippen fehlgeschlagen ({err})",
     "Downloading model (~640 MB, one-time) ...": "Lade Modell herunter (~640 MB, einmalig) ...",
     "Model downloaded.": "Modell heruntergeladen.",

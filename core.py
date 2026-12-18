@@ -328,6 +328,19 @@ def notify(msg, urgency="normal", timeout_ms=1500):
         pass
 
 
+def screen_locked():
+    """Linux: True while the session is locked (logind's LockedHint). False if unknown.
+    Typed keys would land in the lock screen's password field and the text would be lost."""
+    if not IS_LINUX:
+        return False
+    try:
+        r = subprocess.run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"],
+                           capture_output=True, text=True, timeout=2, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (r.stdout or "").strip() == "yes"
+
+
 # ydotool types US-QWERTY scancodes. On a German layout the same physical key
 # yields a different character, so we send the US character that sits on the
 # key carrying the wanted German one (e.g. "ä" -> "'", "z" -> "y").
@@ -531,6 +544,10 @@ def type_text(text, app="", wait=None):
         except Exception as e:
             log.exception("typing failed")
             notify(tr("Typing failed ({err})", err=e), urgency="critical", timeout_ms=5000)
+        return
+    if screen_locked():
+        log.warning("screen is locked: %d chars not typed (kept in the window and the saved take)", len(text))
+        notify(tr("Screen locked — text not typed, it is in the Dictate window"), urgency="critical", timeout_ms=10000)
         return
     on_x11 = os.environ.get("XDG_SESSION_TYPE") == "x11"
     tools = ["xdotool", "ydotool"] if on_x11 else ["ydotool", "xdotool"]

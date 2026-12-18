@@ -1920,6 +1920,9 @@ class MainWindow(QMainWindow):
         if not core.provider_key(self.cfg):
             self.set_status("error", tr("No API key — open Settings"))
             return False
+        if core.screen_locked():
+            core.log.info("screen is locked: hotkey does not start a recording")
+            return False
         try:
             self.recorder.start(self.cfg.get("input_device", ""))
         except Exception as e:

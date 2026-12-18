@@ -77,6 +77,13 @@ class Qwertz(unittest.TestCase):
 
 
 class CapsLock(unittest.TestCase):
+    def setUp(self):
+        import core
+        from unittest import mock
+        p = mock.patch.object(core, "screen_locked", return_value=False)  # its loginctl call is not typing
+        p.start()
+        self.addCleanup(p.stop)
+
     def _typed(self, caps):
         import core
         from unittest import mock
@@ -280,3 +287,41 @@ class MicWakeUp(unittest.TestCase):
             self.assertLess(len(t) / core.TONE_RATE, 0.25)
             self.assertLessEqual(float(np.abs(t).max()), 0.2)
             self.assertLess(abs(float(t[0])), 0.01)  # faded in: no click
+
+
+class ScreenLock(unittest.TestCase):
+    """A locked screen must never get the text typed into its password field."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import core  # noqa: F401
+        except Exception as e:  # pragma: no cover
+            raise unittest.SkipTest(f"core not importable here: {e}")
+
+    def test_locked_hint_is_read(self):
+        import core
+        from unittest import mock
+        for out, want in (("yes\n", True), ("no\n", False), ("", False)):
+            with mock.patch.object(core, "IS_LINUX", True), \
+                 mock.patch.object(core.subprocess, "run",
+                                   return_value=subprocess.CompletedProcess([], 0, stdout=out)):
+                self.assertIs(core.screen_locked(), want)
+
+    def test_no_loginctl_means_not_locked(self):
+        import core
+        from unittest import mock
+        with mock.patch.object(core, "IS_LINUX", True), \
+             mock.patch.object(core.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(core.screen_locked())
+
+    def test_nothing_is_typed_while_locked(self):
+        import core
+        from unittest import mock
+        with mock.patch.object(core, "IS_WINDOWS", False), mock.patch.object(core, "IS_MACOS", False), \
+             mock.patch.object(core, "screen_locked", return_value=True), \
+             mock.patch.object(core, "notify") as note, \
+             mock.patch.object(core.subprocess, "run") as run:
+            core.type_text("geheim ist das nicht, aber weg waere es")
+        run.assert_not_called()
+        note.assert_called_once()

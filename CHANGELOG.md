@@ -3,6 +3,15 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.15.1] — 2026-12-18
+
+### Fixed
+- A take that finishes while the screen is locked is no longer typed into the lock screen's
+  password field, where the text was lost. It stays in the Dictate window and in the saved take,
+  and a notification says so. Linux reads logind's `LockedHint`.
+- The hotkey no longer starts a recording while the screen is locked. A recording that is already
+  running can still be stopped there.
+
 ## [0.15.0] — 2026-12-12
 
 ### Added
