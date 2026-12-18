@@ -302,7 +302,7 @@ class ScreenLock(unittest.TestCase):
     def test_locked_hint_is_read(self):
         import core
         from unittest import mock
-        for out, want in (("yes\n", True), ("no\n", False), ("", False)):
+        for out, want in (("yes\n", True), ("no\n", False)):
             with mock.patch.object(core, "IS_LINUX", True), \
                  mock.patch.object(core.subprocess, "run",
                                    return_value=subprocess.CompletedProcess([], 0, stdout=out)):
@@ -325,3 +325,29 @@ class ScreenLock(unittest.TestCase):
             core.type_text("geheim ist das nicht, aber weg waere es")
         run.assert_not_called()
         note.assert_called_once()
+
+    def test_typing_stops_when_the_screen_locks_half_way(self):
+        import core
+        from unittest import mock
+        done = core.subprocess.CompletedProcess([], 0)
+        text = " ".join(f"w{i}" for i in range(core.TYPE_CHECK_WORDS * 3))
+        with mock.patch.object(core, "screen_locked", side_effect=[False, False, True]), \
+             mock.patch.object(core, "caps_lock_on", return_value=False), \
+             mock.patch.object(core, "_xkb_layout", return_value="us"), \
+             mock.patch.object(core, "notify") as note, \
+             mock.patch.dict(os.environ, {"XDG_SESSION_TYPE": "wayland"}), \
+             mock.patch.object(core.subprocess, "run", return_value=done) as run:
+            core.type_text(text)
+        self.assertEqual(run.call_count, 2)  # the third bit is not typed
+        note.assert_called_once()
+
+    def test_unreadable_lock_state_is_logged_and_typing_goes_on(self):
+        import core
+        from unittest import mock
+        bad = subprocess.CompletedProcess([], 1, stdout="")
+        with mock.patch.object(core, "IS_LINUX", True), mock.patch.object(core, "_lock_unknown_logged", False), \
+             mock.patch.object(core.subprocess, "run", return_value=bad), \
+             mock.patch.object(core.log, "warning") as warn:
+            self.assertFalse(core.screen_locked())
+            self.assertFalse(core.screen_locked())
+        warn.assert_called_once()

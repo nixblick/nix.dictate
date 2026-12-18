@@ -336,9 +336,25 @@ def screen_locked():
     try:
         r = subprocess.run(["loginctl", "show-session", "auto", "-p", "LockedHint", "--value"],
                            capture_output=True, text=True, timeout=2, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as e:
+        _lock_unknown(e)
         return False
-    return (r.stdout or "").strip() == "yes"
+    out = (r.stdout or "").strip()
+    if r.returncode != 0 or out not in ("yes", "no"):
+        _lock_unknown(f"loginctl exit {r.returncode}, answer {out!r}")
+    return out == "yes"
+
+
+_lock_unknown_logged = False
+
+
+def _lock_unknown(why):
+    """Say once that the lock state cannot be read. Typing goes on: without logind there is no
+    way to tell, and a tool that then never types would be useless."""
+    global _lock_unknown_logged
+    if not _lock_unknown_logged:
+        _lock_unknown_logged = True
+        log.warning("lock state unknown (%s): takes are typed even if the screen is locked", why)
 
 
 # ydotool types US-QWERTY scancodes. On a German layout the same physical key
@@ -498,6 +514,7 @@ def _ydotool_caps_toggle():
 
 
 TYPE_CHUNK_WORDS = 4  # with `wait`, text is typed in bits of this many words
+TYPE_CHECK_WORDS = 40  # without it, in bits of this many: the lock is looked at before each
 
 
 def split_words(text, n=TYPE_CHUNK_WORDS):
@@ -514,7 +531,7 @@ def type_text(text, app="", wait=None):
     letters into shortcuts. Caps Lock and the layout are looked at once for the whole text."""
     if not text:
         return
-    bits = split_words(text) if wait else [text]
+    bits = split_words(text) if wait else split_words(text, TYPE_CHECK_WORDS)
     go = wait or (lambda: True)
     if IS_WINDOWS and app and app.lower() not in WINDOWS_TERMINALS:
         try:
@@ -545,9 +562,16 @@ def type_text(text, app="", wait=None):
             log.exception("typing failed")
             notify(tr("Typing failed ({err})", err=e), urgency="critical", timeout_ms=5000)
         return
-    if screen_locked():
-        log.warning("screen is locked: %d chars not typed (kept in the window and the saved take)", len(text))
+    def locked(done=0):
+        """Looked at before every bit: a long take must stop when the screen locks half way."""
+        if not screen_locked():
+            return False
+        log.warning("screen is locked: stopped after %d of %d chars (all of it is in the window and the saved take)",
+                    done, len(text))
         notify(tr("Screen locked — text not typed, it is in the Dictate window"), urgency="critical", timeout_ms=10000)
+        return True
+
+    if locked():
         return
     on_x11 = os.environ.get("XDG_SESSION_TYPE") == "x11"
     tools = ["xdotool", "ydotool"] if on_x11 else ["ydotool", "xdotool"]
@@ -555,8 +579,8 @@ def type_text(text, app="", wait=None):
         try:
             if tool == "xdotool":
                 r = subprocess.CompletedProcess([], 0)
-                for bit in bits:
-                    if not go():
+                for i, bit in enumerate(bits):
+                    if not go() or (i and locked(len("".join(bits[:i])))):
                         break
                     r = subprocess.run(["xdotool", "type", "--delay", "0", "--", bit], check=False)
                     if r.returncode != 0:
@@ -571,8 +595,8 @@ def type_text(text, app="", wait=None):
                 try:
                     layout = _xkb_layout()
                     r = subprocess.CompletedProcess([], 0)
-                    for bit in bits:
-                        if not go():
+                    for i, bit in enumerate(bits):
+                        if not go() or (i and locked(len("".join(bits[:i])))):
                             break
                         if layout in ("de", "de-nodeadkeys"):
                             r = subprocess.CompletedProcess([], _ydotool_type_de(bit, layout == "de"))

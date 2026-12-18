@@ -3,6 +3,14 @@
 All notable changes of nix.dictate. History before 0.1.0 is the original
 [winidi/dictate](https://github.com/winidi/dictate) (see `git log`).
 
+## [0.15.2] — 2026-12-18
+
+### Fixed
+- A long take stops being typed when the screen locks half way: the lock is looked at before
+  every 40 words (live typing: before every bit).
+- If the lock state cannot be read (no logind, `loginctl` fails), the log says so once. Typing
+  goes on in that case, as before 0.15.1.
+
 ## [0.15.1] — 2026-12-18
 
 ### Fixed
