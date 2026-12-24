@@ -10,6 +10,7 @@ A failed or slow polish never loses a dictation — the caller falls back to
 the raw transcription.
 """
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -46,6 +47,26 @@ _ASSETS = {
                           f"cudart-llama-{LLAMA_BUILD}-bin-ubuntu-cuda-13.4-x64.tar.gz"],
     ("linux", "vulkan"): [f"llama-{LLAMA_BUILD}-bin-ubuntu-vulkan-x64.tar.gz"],
     ("linux", "cpu"):    [f"llama-{LLAMA_BUILD}-bin-ubuntu-x64.tar.gz"],
+}
+# SHA-256 of every asset above, from the release's asset digests. A download that does not
+# match is deleted and refused: the archive contains the server binary we run.
+_SHA256 = {
+    f"llama-{LLAMA_BUILD}-bin-win-cuda-13.4-x64.zip":
+        "e55133ed97fe96d59e72cba9621eca3ed564bc17cfeab38f72a9fc83e5459c47",
+    "cudart-llama-bin-win-cuda-13.4-x64.zip":
+        "738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668",
+    f"llama-{LLAMA_BUILD}-bin-win-vulkan-x64.zip":
+        "3d6951c3ff249099b926980e3330f92ff34888d27c6f65fae4061e736c0fb689",
+    f"llama-{LLAMA_BUILD}-bin-win-cpu-x64.zip":
+        "d1216a024c0888de8082366ca768dafac5f883c51fd190235156c95481fd925a",
+    f"llama-{LLAMA_BUILD}-bin-ubuntu-cuda-13.4-x64.tar.gz":
+        "be4413d26a85c86721bbc0693167ef4d9058d7df99dff3c5a95bf53a81079e44",
+    f"cudart-llama-{LLAMA_BUILD}-bin-ubuntu-cuda-13.4-x64.tar.gz":
+        "54fa0365ad4f7b9515cd3d3fbde8d390f62c0d3f7bcb46009bdbd03be555de7d",
+    f"llama-{LLAMA_BUILD}-bin-ubuntu-vulkan-x64.tar.gz":
+        "69b648eb609d841f9b91bdc618d81f694ca08bcb5905ef77ff60813fcec256e8",
+    f"llama-{LLAMA_BUILD}-bin-ubuntu-x64.tar.gz":
+        "457c7145ecdf7d9cf575b4c7357ab8cf6eed3943576b3e9955b02bd7488e7174",
 }
 # Rough unpacked sizes, so Settings can refuse a download that cannot fit.
 _RUNTIME_MB = {"cuda": 1300, "vulkan": 150, "cpu": 100}
@@ -258,6 +279,17 @@ def _download_once(url: str, dest: Path, progress_cb: Optional[Callable[[str], N
     part.replace(dest)
 
 
+def _verify(archive: Path, expected: str) -> None:
+    """Refuse (and delete) an archive whose SHA-256 is not the pinned one."""
+    h = hashlib.sha256()
+    with open(archive, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    if h.hexdigest() != expected:
+        archive.unlink()
+        raise RuntimeError(f"{archive.name}: checksum mismatch, download refused")
+
+
 def _extract(archive: Path, into: Path) -> None:
     if archive.name.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
@@ -281,6 +313,7 @@ def download_runtime(device: str, progress_cb: Optional[Callable[[str], None]] =
         archive = into / asset
         if not archive.exists():
             _download(_RELEASE_URL + asset, archive, progress_cb, f"llama.cpp {asset}")
+        _verify(archive, _SHA256[asset])
         if progress_cb:
             progress_cb(tr("Unpacking {asset} ...", asset=asset))
         _extract(archive, into)
